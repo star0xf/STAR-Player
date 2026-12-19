@@ -16,6 +16,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +41,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -52,6 +62,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
@@ -63,6 +74,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -95,6 +107,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -133,10 +146,12 @@ import com.star.player.data.update.UpdateRepository
 import com.star.player.feature.player.PlayerHolder
 import com.star.player.feature.player.PlayerScreen
 import com.star.player.shared.CenterMessage
+import com.star.player.shared.ReleaseNotesText
 import com.star.player.shared.formatDuration
 import com.star.player.shared.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -144,6 +159,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.absoluteValue
 
 private enum class Tab { LIBRARY, FAVORITES, PLAYLISTS, HISTORY, SETTINGS }
 
@@ -179,6 +195,45 @@ fun StarApp(
         pageCount = { Tab.entries.size }
     )
     val currentTab = Tab.entries[pagerState.currentPage]
+    val navigationAlpha = remember { Animatable(1f) }
+    val navigationScale = remember { Animatable(1f) }
+    var navigationJob by remember { mutableStateOf<Job?>(null) }
+
+    fun navigateToTab(tab: Tab) {
+        val targetPage = tab.ordinal
+        val startPage = pagerState.currentPage
+        navigationJob?.cancel()
+        if (targetPage == startPage) {
+            navigationJob = scope.launch {
+                navigationAlpha.snapTo(1f)
+                navigationScale.snapTo(1f)
+            }
+            return
+        }
+
+        navigationJob = scope.launch {
+            if (kotlin.math.abs(targetPage - startPage) == 1) {
+                navigationAlpha.snapTo(1f)
+                navigationScale.snapTo(1f)
+                pagerState.animateScrollToPage(
+                    page = targetPage,
+                    animationSpec = tween(durationMillis = 280)
+                )
+            } else {
+                // القفز المباشر يمنع ظهور الصفحات اللي في النص،
+                // والتلاشي البسيط يخلي الانتقال ناعم بدل ما يقطع فجأة.
+                coroutineScope {
+                    launch { navigationAlpha.animateTo(0f, tween(durationMillis = 90)) }
+                    launch { navigationScale.animateTo(0.985f, tween(durationMillis = 90)) }
+                }
+                pagerState.scrollToPage(targetPage)
+                coroutineScope {
+                    launch { navigationAlpha.animateTo(1f, tween(durationMillis = 190)) }
+                    launch { navigationScale.animateTo(1f, tween(durationMillis = 190)) }
+                }
+            }
+        }
+    }
 
     var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var newVideoUris by remember { mutableStateOf(store.newVideoUris()) }
@@ -385,13 +440,15 @@ fun StarApp(
         if (pendingUri != null) {
             PlayerHolder.pendingUri = null
             val uri = Uri.parse(pendingUri)
-            val title = withContext(Dispatchers.IO) {
-                LibraryRepository.displayName(context, uri)
+            val (title, mimeType) = withContext(Dispatchers.IO) {
+                LibraryRepository.displayName(context, uri) to
+                    runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
             }
             playerQueue = listOf(
                 VideoItem(
                     uri = pendingUri,
-                    title = if (title == "Video") strings.video else title
+                    title = if (title == "Video") strings.video else title,
+                    mimeType = mimeType
                 )
             )
             playerStart = 0
@@ -417,7 +474,10 @@ fun StarApp(
                         VideoItem(
                             uri = uri.toString(),
                             title = if (title == "Video") strings.video else title,
-                            sizeBytes = LibraryRepository.sizeOf(context, uri)
+                            sizeBytes = LibraryRepository.sizeOf(context, uri),
+                            mimeType = runCatching {
+                                context.contentResolver.getType(uri)
+                            }.getOrNull().orEmpty()
                         )
                     }
                 }
@@ -917,6 +977,75 @@ fun StarApp(
             .sortedBy { it.lowercase() }
     }
 
+    /**
+     * قائمة فيديوهات واحدة بتتعرض قائمة أو شبكة حسب إعداد العرض،
+     * عشان المكتبة والمفضلة والقوائم والسجل يفضلوا بنفس السلوك بالظبط
+     * (تشغيل، تحديد، دوس مطول) من غير تكرار الكود أربع مرات.
+     */
+    @Composable
+    fun VideoListOrGrid(
+        items: List<VideoItem>,
+        modifier: Modifier = Modifier,
+        onRemove: ((VideoItem) -> Unit)? = null
+    ) {
+        if (settings.libraryGridView) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 150.dp),
+                modifier = modifier,
+                contentPadding = PaddingValues(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(items, key = { it.uri }, contentType = { "video" }) { item ->
+                    VideoGridItem(
+                        item = item,
+                        isFavorite = item.uri in favoriteUris,
+                        isNew = item.uri in newVideoUris,
+                        resumeMs = resumePositions[item.uri] ?: 0L,
+                        strings = strings,
+                        onClick = {
+                            handleVideoClick(item, items.toList(), items.indexOf(item))
+                        },
+                        selectionMode = selectedUris.isNotEmpty(),
+                        selected = item.uri in selectedUris,
+                        onLongClick = { toggleVideoSelection(item) },
+                        onSelect = { selectedUris = selectedUris + item.uri }
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = modifier,
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(items, key = { it.uri }, contentType = { "video" }) { item ->
+                    VideoRow(
+                        item = item,
+                        isFavorite = item.uri in favoriteUris,
+                        isNew = item.uri in newVideoUris,
+                        resumeMs = resumePositions[item.uri] ?: 0L,
+                        strings = strings,
+                        onClick = {
+                            handleVideoClick(item, items.toList(), items.indexOf(item))
+                        },
+                        onToggleFavorite = { toggleFavorite(item) },
+                        onAddToPlaylist = { addToPlaylistFor = item },
+                        onStartOver = { startOver(item) },
+                        selectionMode = selectedUris.isNotEmpty(),
+                        selected = item.uri in selectedUris,
+                        onLongClick = { toggleVideoSelection(item) },
+                        onSelect = { selectedUris = selectedUris + item.uri },
+                        onDetails = { openDetails(listOf(item)) },
+                        onDelete = { openDelete(listOf(item)) },
+                        onMove = { openMove(listOf(item)) },
+                        onRemove = onRemove?.let { remove -> { remove(item) } }
+                    )
+                }
+            }
+        }
+    }
+
     LaunchedEffect(currentTab) {
         if (selectedUris.isNotEmpty()) clearSelection()
     }
@@ -1069,17 +1198,25 @@ fun StarApp(
                     }
                 }
 
-                if (currentTab == Tab.LIBRARY) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        placeholder = { Text(strings.searchHint) },
-                        leadingIcon = { Icon(Icons.Filled.Search, null) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                AnimatedVisibility(
+                    visible = currentTab == Tab.LIBRARY,
+                    enter = fadeIn(tween(durationMillis = 180)) +
+                        expandVertically(tween(durationMillis = 220)),
+                    exit = fadeOut(tween(durationMillis = 140)) +
+                        shrinkVertically(tween(durationMillis = 180))
+                ) {
+                    Column {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            placeholder = { Text(strings.searchHint) },
+                            leadingIcon = { Icon(Icons.Filled.Search, null) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
                 }
             }
@@ -1089,11 +1226,7 @@ fun StarApp(
                 tabItems.forEach { item ->
                     NavigationBarItem(
                         selected = currentTab == item.tab,
-                        onClick = {
-                            scope.launch {
-                                pagerState.animateScrollToPage(item.tab.ordinal)
-                            }
-                        },
+                        onClick = { navigateToTab(item.tab) },
                         icon = { Icon(item.icon, contentDescription = null) },
                         label = { Text(item.label, fontWeight = FontWeight.Bold) }
                     )
@@ -1109,9 +1242,29 @@ fun StarApp(
         ) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = navigationAlpha.value
+                        scaleX = navigationScale.value
+                        scaleY = navigationScale.value
+                    },
                 beyondViewportPageCount = 1
             ) { page ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val pageOffset = (
+                                (pagerState.currentPage - page) +
+                                    pagerState.currentPageOffsetFraction
+                                ).absoluteValue.coerceIn(0f, 1f)
+                            alpha = 1f - (pageOffset * 0.18f)
+                            val pageScale = 1f - (pageOffset * 0.025f)
+                            scaleX = pageScale
+                            scaleY = pageScale
+                        }
+                ) {
                 when (Tab.entries[page]) {
                     Tab.LIBRARY -> {
                         BackHandler(
@@ -1201,6 +1354,31 @@ fun StarApp(
                                         onClick = { libraryMode = LibraryMode.FOLDERS },
                                         label = { Text(strings.folders) }
                                     )
+                                    Spacer(Modifier.weight(1f))
+                                    // زرار تبديل العرض: شبكة أو قائمة، واختيارك بيتحفظ
+                                    IconButton(
+                                        onClick = {
+                                            onSettingsChanged(
+                                                settings.copy(
+                                                    libraryGridView = !settings.libraryGridView
+                                                )
+                                            )
+                                        }
+                                    ) {
+                                        Icon(
+                                            if (settings.libraryGridView) {
+                                                Icons.AutoMirrored.Filled.ViewList
+                                            } else {
+                                                Icons.Filled.GridView
+                                            },
+                                            contentDescription = if (settings.libraryGridView) {
+                                                strings.listView
+                                            } else {
+                                                strings.gridView
+                                            },
+                                            tint = palette.muted
+                                        )
+                                    }
                                 }
 
                                 if (search.isBlank() && libraryMode == LibraryMode.FOLDERS) {
@@ -1301,42 +1479,7 @@ fun StarApp(
                                         modifier = Modifier.weight(1f)
                                     )
                                 } else {
-                                    LazyColumn(
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        items(
-                                            filteredVideos,
-                                            key = { it.uri },
-                                            contentType = { "video" }
-                                        ) { item ->
-                                            VideoRow(
-                                                item = item,
-                                                isFavorite = item.uri in favoriteUris,
-                                                isNew = item.uri in newVideoUris,
-                                                resumeMs = resumePositions[item.uri] ?: 0L,
-                                                strings = strings,
-                                                onClick = {
-                                                    handleVideoClick(
-                                                        item,
-                                                        filteredVideos,
-                                                        filteredVideos.indexOf(item)
-                                                    )
-                                                },
-                                                onToggleFavorite = { toggleFavorite(item) },
-                                                onAddToPlaylist = { addToPlaylistFor = item },
-                                                onStartOver = { startOver(item) },
-                                                    selectionMode = selectedUris.isNotEmpty(),
-                                                    selected = item.uri in selectedUris,
-                                                    onLongClick = { toggleVideoSelection(item) },
-                                                    onSelect = { selectedUris = selectedUris + item.uri },
-                                                    onDetails = { openDetails(listOf(item)) },
-                                                    onDelete = { openDelete(listOf(item)) },
-                                                    onMove = { openMove(listOf(item)) }
-                                            )
-                                        }
-                                    }
+                                    VideoListOrGrid(filteredVideos, Modifier.weight(1f))
                                 }
                             }
                         }
@@ -1346,34 +1489,7 @@ fun StarApp(
                         if (favorites.isEmpty()) {
                             CenterMessage(Icons.Filled.FavoriteBorder, strings.favoritesEmpty)
                         } else {
-                            LazyColumn(
-                                contentPadding = PaddingValues(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(favorites, key = { it.uri }, contentType = { "video" }) { item ->
-                                    VideoRow(
-                                        item = item,
-                                        isFavorite = item.uri in favoriteUris,
-                                        isNew = item.uri in newVideoUris,
-                                        resumeMs = resumePositions[item.uri] ?: 0L,
-                                        strings = strings,
-                                        onClick = {
-                                            handleVideoClick(item, favorites, favorites.indexOf(item))
-                                        },
-                                        onToggleFavorite = { toggleFavorite(item) },
-                                        onAddToPlaylist = { addToPlaylistFor = item },
-                                        onStartOver = { startOver(item) },
-                                                    selectionMode = selectedUris.isNotEmpty(),
-                                                    selected = item.uri in selectedUris,
-                                                    onLongClick = { toggleVideoSelection(item) },
-                                                    onSelect = { selectedUris = selectedUris + item.uri },
-                                                    onDetails = { openDetails(listOf(item)) },
-                                                    onDelete = { openDelete(listOf(item)) },
-                                                    onMove = { openMove(listOf(item)) }
-                                    )
-                                }
-                            }
+                            VideoListOrGrid(favorites, Modifier.fillMaxSize())
                         }
                     }
 
@@ -1422,52 +1538,20 @@ fun StarApp(
                                 if (playlist.items.isEmpty()) {
                                     CenterMessage(Icons.AutoMirrored.Filled.QueueMusic, strings.playlistEmpty)
                                 } else {
-                                    LazyColumn(
-                                        contentPadding = PaddingValues(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        items(
-                                            playlist.items,
-                                            key = { it.uri },
-                                            contentType = { "video" }
-                                        ) { item ->
-                                            VideoRow(
-                                                item = item,
-                                                isFavorite = item.uri in favoriteUris,
-                                                isNew = item.uri in newVideoUris,
-                                                resumeMs = resumePositions[item.uri] ?: 0L,
-                                                strings = strings,
-                                                onClick = {
-                                                    handleVideoClick(
-                                                        item,
-                                                        playlist.items.toList(),
-                                                        playlist.items.indexOf(item)
-                                                    )
-                                                },
-                                                onToggleFavorite = { toggleFavorite(item) },
-                                                onAddToPlaylist = { addToPlaylistFor = item },
-                                                onStartOver = { startOver(item) },
-                                                    selectionMode = selectedUris.isNotEmpty(),
-                                                    selected = item.uri in selectedUris,
-                                                    onLongClick = { toggleVideoSelection(item) },
-                                                    onSelect = { selectedUris = selectedUris + item.uri },
-                                                    onDetails = { openDetails(listOf(item)) },
-                                                    onDelete = { openDelete(listOf(item)) },
-                                                    onMove = { openMove(listOf(item)) },
-                                                onRemove = {
-                                                    val all = store.playlists()
-                                                    if (openIdx in all.indices) {
-                                                        all[openIdx].items.removeAll {
-                                                            it.uri == item.uri
-                                                        }
-                                                        store.savePlaylists(all)
-                                                        refreshKey++
-                                                    }
+                                    VideoListOrGrid(
+                                        playlist.items.toList(),
+                                        Modifier.weight(1f),
+                                        onRemove = { item ->
+                                            val all = store.playlists()
+                                            if (openIdx in all.indices) {
+                                                all[openIdx].items.removeAll {
+                                                    it.uri == item.uri
                                                 }
-                                            )
+                                                store.savePlaylists(all)
+                                                refreshKey++
+                                            }
                                         }
-                                    }
+                                    )
                                 }
                             }
                         } else {
@@ -1592,34 +1676,7 @@ fun StarApp(
                             if (history.isEmpty()) {
                                 CenterMessage(Icons.Filled.History, strings.historyEmpty)
                             } else {
-                                LazyColumn(
-                                    contentPadding = PaddingValues(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    items(history, key = { it.uri }, contentType = { "video" }) { item ->
-                                        VideoRow(
-                                            item = item,
-                                            isFavorite = item.uri in favoriteUris,
-                                            isNew = item.uri in newVideoUris,
-                                            resumeMs = resumePositions[item.uri] ?: 0L,
-                                            strings = strings,
-                                            onClick = {
-                                                handleVideoClick(item, history, history.indexOf(item))
-                                            },
-                                            onToggleFavorite = { toggleFavorite(item) },
-                                            onAddToPlaylist = { addToPlaylistFor = item },
-                                            onStartOver = { startOver(item) },
-                                                    selectionMode = selectedUris.isNotEmpty(),
-                                                    selected = item.uri in selectedUris,
-                                                    onLongClick = { toggleVideoSelection(item) },
-                                                    onSelect = { selectedUris = selectedUris + item.uri },
-                                                    onDetails = { openDetails(listOf(item)) },
-                                                    onDelete = { openDelete(listOf(item)) },
-                                                    onMove = { openMove(listOf(item)) }
-                                        )
-                                    }
-                                }
+                                VideoListOrGrid(history, Modifier.weight(1f))
                             }
                         }
                     }
@@ -1632,6 +1689,7 @@ fun StarApp(
                         checkingForUpdates = checkingForUpdates,
                         onCheckForUpdates = { checkForUpdates(manual = true) }
                     )
+                }
                 }
             }
         }
@@ -1659,7 +1717,7 @@ fun StarApp(
                     )
                     if (update.releaseNotes.isNotBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        Text(update.releaseNotes)
+                        ReleaseNotesText(update.releaseNotes)
                     }
                 }
             },

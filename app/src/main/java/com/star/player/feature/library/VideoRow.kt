@@ -8,12 +8,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -333,6 +335,181 @@ fun VideoRow(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+/**
+ * كارت فيديو في العرض الشبكي: صورة مصغرة عريضة فوق والعنوان تحتها.
+ * نفس حالة الصف (مفضلة/جديد/مكان الوقوف/تحديد) بس من غير أزرار وقوائم،
+ * فالتشغيل بالدوس والتحديد بالدوس المطول بيشتغلوا زي القائمة بالظبط.
+ */
+@Composable
+fun VideoGridItem(
+    item: VideoItem,
+    isFavorite: Boolean,
+    isNew: Boolean,
+    resumeMs: Long,
+    strings: AppStrings,
+    onClick: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onSelect: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val palette = LocalStarPalette.current
+    var thumb by remember(item.uri) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(item.uri) {
+        thumb = withContext(Dispatchers.IO) {
+            Thumbnails.load(context.contentResolver, item.uri)
+        }
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick ?: onSelect
+            ),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) palette.surfaceVariant else palette.surface
+        ),
+        border = if (selected) BorderStroke(2.dp, palette.accent) else null,
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(palette.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                val bitmap = thumb
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.Movie,
+                        contentDescription = null,
+                        tint = palette.muted,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+
+                if (selectionMode) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (selected) palette.accent else Color.Black.copy(alpha = 0.45f)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = strings.selectedCount.format(1),
+                                tint = palette.onAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (isNew) {
+                    Text(
+                        strings.newBadge,
+                        color = palette.onAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.accent)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+
+                if (item.durationMs > 0) {
+                    Text(
+                        formatDuration(item.durationMs),
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.7f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+
+                if (isFavorite) {
+                    Icon(
+                        Icons.Filled.Favorite,
+                        contentDescription = strings.favorite,
+                        tint = Color(0xFFFF5A76),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .size(18.dp)
+                    )
+                }
+
+                if (resumeMs > 0 && item.durationMs > 0) {
+                    LinearProgressIndicator(
+                        progress = { (resumeMs.toFloat() / item.durationMs).coerceIn(0f, 1f) },
+                        color = palette.accent,
+                        trackColor = Color.White.copy(alpha = 0.25f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(3.dp)
+                    )
+                }
+            }
+
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text(
+                    item.title,
+                    color = palette.text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    // ارتفاع ثابت لسطرين عشان الكروت اللي جنب بعض تبقى متساوية
+                    modifier = Modifier.heightIn(min = 38.dp)
+                )
+                Spacer(Modifier.height(2.dp))
+                val meta = listOf(
+                    formatSize(item.sizeBytes),
+                    item.folderPath
+                ).filter { it.isNotBlank() }.joinToString(" • ")
+                if (meta.isNotBlank()) {
+                    Text(
+                        meta,
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

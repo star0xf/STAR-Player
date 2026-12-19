@@ -7,10 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.star.player.MainActivity
+import com.star.player.core.settings.SettingsStore
 
 /**
  * خدمة التشغيل: المشغل عايش هنا عشان يكمل في الخلفية
@@ -22,7 +25,12 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        // مفككات الموبايل نفسه الأول (أسرع وأخف على البطارية)، وإضافة FFmpeg
+        // بتشتغل بس مع الكودكات اللي الموبايل ما يعرفش يفكها، زي صوت
+        // AC3 وDTS اللي بييجي في ملفات MKV كتير.
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -36,6 +44,22 @@ class PlaybackService : MediaSessionService() {
         // مستوى صوت النظام هو المرجع الوحيد؛ صوت المشغل الداخلي ثابت عند الحد الأقصى
         // عشان أزرار الصوت والسحب داخل التطبيق ما يتعارضوش مع بعض.
         player.volume = 1f
+
+        // إعداد الخلفية يتحمّل هنا كمان، عشان لو الخدمة اشتغلت قبل شاشة المشغل
+        // (مثلاً من الإشعار) تبقى عارفة اختيار المستخدم.
+        PlayerHolder.backgroundPlayback = SettingsStore(this).load().backgroundPlayback
+        // لو التشغيل في الخلفية مقفول والتطبيق مش قدام المستخدم، أي محاولة
+        // تشغيل من الإشعار أو السماعة تقف فوراً.
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying &&
+                    !PlayerHolder.backgroundPlayback &&
+                    !PlayerHolder.appInForeground
+                ) {
+                    player.pause()
+                }
+            }
+        })
 
         val sessionIntent = PendingIntent.getActivity(
             this,
@@ -73,6 +97,9 @@ class PlaybackService : MediaSessionService() {
 /** حالة مشتركة بين النشاط (PiP وفتح ملف من بره) وشاشة المشغل. */
 object PlayerHolder {
     @Volatile var playerOpen: Boolean = false
+    // من الإعدادات: لو false مفيش تشغيل في الخلفية ولا PiP.
+    @Volatile var backgroundPlayback: Boolean = true
+    @Volatile var appInForeground: Boolean = true
     @Volatile var isPlaying: Boolean = false
     @Volatile var videoWidth: Int = 16
     @Volatile var videoHeight: Int = 9

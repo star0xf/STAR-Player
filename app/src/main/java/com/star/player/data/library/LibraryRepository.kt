@@ -34,7 +34,8 @@ object LibraryRepository {
             MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Video.Media.WIDTH,
             MediaStore.Video.Media.HEIGHT,
-            MediaStore.Video.Media.ORIENTATION
+            MediaStore.Video.Media.ORIENTATION,
+            MediaStore.Video.Media.MIME_TYPE
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             projection.add(MediaStore.Video.Media.RELATIVE_PATH)
@@ -60,6 +61,7 @@ object LibraryRepository {
                 val widthCol = cursor.getColumnIndex(MediaStore.Video.Media.WIDTH)
                 val heightCol = cursor.getColumnIndex(MediaStore.Video.Media.HEIGHT)
                 val orientationCol = cursor.getColumnIndex(MediaStore.Video.Media.ORIENTATION)
+                val mimeCol = cursor.getColumnIndex(MediaStore.Video.Media.MIME_TYPE)
                 val relativePathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
                 } else {
@@ -99,7 +101,8 @@ object LibraryRepository {
                             relativePath = relativePath,
                             width = cursor.intOrZero(widthCol),
                             height = cursor.intOrZero(heightCol),
-                            rotationDegrees = cursor.intOrZero(orientationCol)
+                            rotationDegrees = cursor.intOrZero(orientationCol),
+                            mimeType = cursor.stringOrNull(mimeCol).orEmpty()
                         )
                     )
                 }

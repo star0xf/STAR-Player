@@ -15,7 +15,9 @@ data class VideoItem(
     val relativePath: String = "",
     val width: Int = 0,
     val height: Int = 0,
-    val rotationDegrees: Int = 0
+    val rotationDegrees: Int = 0,
+    /** نوع الملف من MediaStore أو مصدر الفتح، ويساعد المشغل يعرف الصيغة من غير امتداد. */
+    val mimeType: String = ""
 ) {
     val folderPath: String
         get() = normalizeFolderPath(relativePath.ifBlank { folder })
@@ -41,6 +43,7 @@ data class VideoItem(
         put("width", width)
         put("height", height)
         put("rotationDegrees", rotationDegrees)
+        put("mimeType", mimeType)
     }
 
     companion object {
@@ -54,7 +57,8 @@ data class VideoItem(
             relativePath = o.optString("relativePath"),
             width = o.optInt("width"),
             height = o.optInt("height"),
-            rotationDegrees = o.optInt("rotationDegrees")
+            rotationDegrees = o.optInt("rotationDegrees"),
+            mimeType = o.optString("mimeType")
         )
     }
 }

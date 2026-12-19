@@ -11,19 +11,36 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,28 +52,36 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SubtitlesOff
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -64,7 +89,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -72,6 +99,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,12 +110,19 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -108,6 +145,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -117,20 +155,26 @@ import com.star.player.MainActivity
 import com.star.player.core.localization.AppStrings
 import com.star.player.core.localization.LocalAppStrings
 import com.star.player.core.settings.AppDefaults
+import com.star.player.core.settings.AppLanguage
 import com.star.player.core.settings.AppSettings
 import com.star.player.core.settings.ImageAdjustments
 import com.star.player.core.theme.LocalStarPalette
 import com.star.player.core.theme.StarGold
 import com.star.player.data.library.LibraryRepository
 import com.star.player.data.model.VideoItem
+import com.star.player.data.store.Bookmark
 import com.star.player.data.store.Store
 import com.star.player.shared.ImageAdjustmentControls
+import com.star.player.shared.formatSecondsLabel
 import com.star.player.shared.formatDuration
+import com.star.player.shared.formatSpeedMultiplier
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private class VideoSurfaceHolder {
     var aspectLayout: AspectRatioFrameLayout? = null
@@ -139,8 +183,24 @@ private class VideoSurfaceHolder {
     var lastResizeMode: Int? = null
     var lastAspectRatio: Float? = null
     var lastImageAdjustments: ImageAdjustments? = null
+    var lastSubtitleStyle: Triple<Int, Int, Float>? = null
 }
 
+/**
+ * مخزن مؤقت لجمل الترجمة الداخلية لما المستخدم مأخرها:
+ * بنحتفظ بكل جملة ووقت وصولها، ونعرضها لما ييجي وقتها بعد التأخير.
+ */
+private class EmbeddedCueBuffer {
+    val entries = mutableListOf<Pair<Long, List<Cue>>>()
+    var lastShownAtMs: Long = Long.MIN_VALUE
+
+    fun clear() {
+        entries.clear()
+        lastShownAtMs = Long.MIN_VALUE
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayerScreen(
     activity: MainActivity,
@@ -167,9 +227,13 @@ fun PlayerScreen(
     var locked by remember { mutableStateOf(false) }
     var inPip by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(settings.playbackSpeed) }
+    var holdSpeedActive by remember { mutableStateOf(false) }
+    var speedBeforeHold by remember { mutableFloatStateOf(settings.playbackSpeed) }
+    var wasPlayingBeforeHold by remember { mutableStateOf(false) }
     var aspectIdx by remember { mutableIntStateOf(settings.aspectMode.coerceIn(0, 2)) }
     var imageAdjustments by remember { mutableStateOf(settings.imageAdjustments) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var lastFeedback by remember { mutableStateOf("") }
     var feedbackSeq by remember { mutableIntStateOf(0) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var scrubbing by remember { mutableStateOf<Float?>(null) }
@@ -180,6 +244,16 @@ fun PlayerScreen(
     var showTracks by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showImageSettings by remember { mutableStateOf(false) }
+    var showSubtitleSync by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var showAddBookmark by remember { mutableStateOf(false) }
+    var bookmarkName by remember { mutableStateOf("") }
+    var bookmarkPositionMs by remember { mutableLongStateOf(0L) }
+    var bookmarks by remember { mutableStateOf<List<Bookmark>>(emptyList()) }
+    var externalCues by remember { mutableStateOf<List<ParsedCue>>(emptyList()) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var zoomOffset by remember { mutableStateOf(Offset.Zero) }
+    var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var manualOrientationOverride by remember { mutableStateOf(false) }
 
     val initialItem = queue.getOrNull(startIndex)
@@ -201,8 +275,16 @@ fun PlayerScreen(
     }
 
     val subtitleUris = remember { mutableStateMapOf<String, Pair<String, String>>() }
+    val detectedFormats = remember { mutableStateMapOf<String, DetectedFormat>() }
     val surfaceHolder = remember { VideoSurfaceHolder() }
+    val cueBuffer = remember { EmbeddedCueBuffer() }
+    val previewSource = remember { PreviewFrameSource() }
+    val scope = rememberCoroutineScope()
     val currentItem = queue.getOrNull(currentIndex) ?: queue.firstOrNull()
+    // المستمع وحلقة التوقيت بيتبنوا مرة واحدة، فبيقروا أحدث إعدادات من هنا
+    // بدل ما يفضلوا شايفين القيم اللي كانت موجودة وقت إنشائهم.
+    val currentSettings by rememberUpdatedState(settings)
+    val externalCuesActive by rememberUpdatedState(externalCues.isNotEmpty())
 
     val aspectModes = remember(strings) {
         listOf(
@@ -213,8 +295,50 @@ fun PlayerScreen(
     }
 
     fun showFeedback(text: String) {
+        lastFeedback = text
         feedback = text
         feedbackSeq++
+    }
+
+    fun openCurrentInOtherPlayer() {
+        val item = currentItem ?: return
+        if (!openInOtherPlayer(context, item, strings.openInOtherPlayer)) {
+            showFeedback(strings.noOtherPlayer)
+        }
+    }
+
+    fun takeScreenshot() {
+        val bitmap = surfaceHolder.textureView?.bitmap
+        if (bitmap == null) {
+            showFeedback(strings.screenshotFailed)
+            return
+        }
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { saveScreenshot(context, bitmap) }
+            showFeedback(if (saved) strings.screenshotSaved else strings.screenshotFailed)
+        }
+    }
+
+    fun startHoldSpeed() {
+        val mediaController = controller ?: return
+        if (locked || inPip || holdSpeedActive) return
+        speedBeforeHold = speed
+        wasPlayingBeforeHold = mediaController.playWhenReady
+        holdSpeedActive = true
+        controlsVisible = false
+        mediaController.playbackParameters =
+            PlaybackParameters(settings.holdSpeedMultiplier)
+        // لو الفيديو واقف، الضغط المطوّل يشغّله بالسرعة المؤقتة طول ما صباعك عليه.
+        if (!wasPlayingBeforeHold) mediaController.play()
+    }
+
+    fun stopHoldSpeed() {
+        if (!holdSpeedActive) return
+        holdSpeedActive = false
+        speed = speedBeforeHold
+        controller?.playbackParameters = PlaybackParameters(speedBeforeHold)
+        // وأول ما تشيل صباعك يرجع للي كان عليه: سرعته العادية، وواقف لو كان واقف.
+        if (!wasPlayingBeforeHold) controller?.pause()
     }
 
     fun markWatched(item: VideoItem) {
@@ -233,15 +357,10 @@ fun PlayerScreen(
 
     fun syncVideoSize(videoSize: VideoSize) {
         if (videoSize.width <= 0 || videoSize.height <= 0) return
-        var effectiveWidth = videoSize.width * videoSize.pixelWidthHeightRatio
-        var effectiveHeight = videoSize.height.toFloat()
-        if (videoSize.unappliedRotationDegrees == 90 ||
-            videoSize.unappliedRotationDegrees == 270
-        ) {
-            val swap = effectiveWidth
-            effectiveWidth = effectiveHeight
-            effectiveHeight = swap
-        }
+        // من Media3 1.5 المشغل بيطبّق دوران الفيديو بنفسه، والأبعاد اللي
+        // بتوصل هنا جاهزة بالاتجاه الصح، فمفيش تبديل يدوي للعرض والطول.
+        val effectiveWidth = videoSize.width * videoSize.pixelWidthHeightRatio
+        val effectiveHeight = videoSize.height.toFloat()
         updateVideoDimensions(
             effectiveWidth.roundToInt().coerceAtLeast(1),
             effectiveHeight.roundToInt().coerceAtLeast(1)
@@ -280,6 +399,13 @@ fun PlayerScreen(
         )
     }
 
+    LaunchedEffect(settings.holdSpeedMultiplier, holdSpeedActive, controller) {
+        if (holdSpeedActive) {
+            controller?.playbackParameters =
+                PlaybackParameters(settings.holdSpeedMultiplier)
+        }
+    }
+
     LaunchedEffect(feedbackSeq) {
         if (feedback != null) {
             delay(900)
@@ -294,14 +420,113 @@ fun PlayerScreen(
         showSpeed,
         showTracks,
         showMenu,
-        showImageSettings
+        showImageSettings,
+        showSubtitleSync,
+        showBookmarks,
+        showAddBookmark
     ) {
         if (controlsVisible && isPlaying && !locked &&
-            !showSpeed && !showTracks && !showMenu && !showImageSettings
+            !showSpeed && !showTracks && !showMenu && !showImageSettings &&
+            !showSubtitleSync && !showBookmarks && !showAddBookmark
         ) {
             delay(3500)
             controlsVisible = false
         }
+    }
+
+    // التكرار والعشوائي بيتطبقوا على المشغل كل ما الإعدادات تتغير.
+    LaunchedEffect(controller, settings.repeatMode, settings.shuffle) {
+        val mediaController = controller ?: return@LaunchedEffect
+        mediaController.repeatMode = when (settings.repeatMode) {
+            1 -> Player.REPEAT_MODE_ALL
+            2 -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        mediaController.shuffleModeEnabled = settings.shuffle
+    }
+
+    // العلامات المرجعية بتاعة الفيديو الحالي، والزوم والمخزن المؤقت
+    // بيتصفروا مع كل فيديو جديد.
+    LaunchedEffect(currentItem?.uri) {
+        bookmarks = currentItem?.let { store.bookmarks(it.uri) } ?: emptyList()
+        zoomScale = 1f
+        zoomOffset = Offset.Zero
+        previewBitmap = null
+        cueBuffer.clear()
+    }
+
+    // لو في ملف ترجمة خارجي للفيديو الحالي، نقراه بنفسنا عشان نقدر
+    // نطبق تأخير المزامنة عليه. لو القراءة فشلت بنرجع لطريقة MediaItem.
+    val externalSubtitle = currentItem?.let { subtitleUris[it.uri] }
+    LaunchedEffect(externalSubtitle?.first, currentItem?.uri) {
+        val subtitle = externalSubtitle
+        externalCues = if (subtitle == null) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) {
+                parseSubtitleFile(context, Uri.parse(subtitle.first))
+            }
+        }
+    }
+
+    // طول ما بنعرض الترجمة الخارجية بنفسنا، تراك النص بتاع المشغل
+    // لازم يقف عشان ما يعرضش نفس الجمل فوق عرضنا من غير تأخير.
+    LaunchedEffect(controller, externalCues.isNotEmpty()) {
+        val mediaController = controller ?: return@LaunchedEffect
+        mediaController.trackSelectionParameters =
+            mediaController.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, externalCues.isNotEmpty())
+                .build()
+        if (externalCues.isEmpty()) {
+            surfaceHolder.subtitleView?.setCues(mediaController.currentCues.cues)
+        }
+    }
+
+    // عرض الترجمة الخارجية يدوياً مع تطبيق التأخير:
+    // الوقت الفعال = موضع الفيديو - التأخير، فالتأخير الموجب
+    // بيخلي الجملة تظهر بعد وقتها الأصلي.
+    LaunchedEffect(externalCues, controller) {
+        if (externalCues.isEmpty()) return@LaunchedEffect
+        val mediaController = controller ?: return@LaunchedEffect
+        var lastText: String? = null
+        while (true) {
+            val effectiveMs = mediaController.currentPosition -
+                currentSettings.subtitleDelayMs
+            val activeText = externalCues
+                .filter { effectiveMs >= it.startMs && effectiveMs < it.endMs }
+                .joinToString("\n") { it.text }
+            if (activeText != lastText) {
+                lastText = activeText
+                surfaceHolder.subtitleView?.setCues(
+                    if (activeText.isEmpty()) {
+                        emptyList()
+                    } else {
+                        listOf(Cue.Builder().setText(activeText).build())
+                    }
+                )
+            }
+            delay(50)
+        }
+    }
+
+    // صورة المعاينة أثناء السحب على شريط التقدم، مع تأخير بسيط
+    // عشان ما نقراش صورة مع كل حركة صباع.
+    LaunchedEffect(scrubbing, currentItem?.uri) {
+        val fraction = scrubbing ?: return@LaunchedEffect
+        val item = currentItem ?: return@LaunchedEffect
+        if (durationMs <= 0) return@LaunchedEffect
+        delay(100)
+        val targetMs = (fraction * durationMs).toLong()
+        val frame = withContext(Dispatchers.IO) {
+            previewSource.frameAt(context, item.uri, targetMs)
+        }
+        if (scrubbing != null) {
+            previewBitmap = frame?.asImageBitmap()
+        }
+    }
+
+    DisposableEffect(previewSource) {
+        onDispose { previewSource.release() }
     }
 
     // نقرأ أبعاد الفيديو من بياناته نفسه، خصوصاً لو MediaStore رجع صفر
@@ -340,10 +565,30 @@ fun PlayerScreen(
         }
     }
 
+    // مزامنة إعداد الخلفية مع النشاط (PiP) وإيقاف الفيديو عند الخروج لو مقفول.
+    val currentController by rememberUpdatedState(controller)
+    LaunchedEffect(settings.backgroundPlayback) {
+        PlayerHolder.backgroundPlayback = settings.backgroundPlayback
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP &&
+                !currentSettings.backgroundPlayback
+            ) {
+                currentController?.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(Unit) {
         PlayerHolder.playerOpen = true
         PlayerHolder.onPipModeChanged = { pip -> inPip = pip }
         onDispose {
+            stopHoldSpeed()
+            if (!currentSettings.backgroundPlayback) currentController?.pause()
             PlayerHolder.playerOpen = false
             PlayerHolder.isPlaying = false
             PlayerHolder.onPipModeChanged = null
@@ -364,11 +609,49 @@ fun PlayerScreen(
         }
     }
 
+    /**
+     * يعرف صيغة الفيديو من الـ MIME type أو الامتداد، ولو الاتنين مش موجودين
+     * يقرأ أول بايتات من الملف نفسه. كده ملف من غير امتداد يتعرف، ورسالة
+     * الخطأ تقدر تقول الصيغة بالاسم لو مش مدعومة.
+     */
+    fun detectFormat(item: VideoItem): DetectedFormat {
+        detectedFormats[item.uri]?.let { return it }
+        val uri = Uri.parse(item.uri)
+        val resolverMime = if (uri.scheme == "content" || uri.scheme == "file") {
+            runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        } else {
+            null
+        }
+        var mimeType = normalizeMimeType(item.mimeType)
+            ?: normalizeMimeType(resolverMime)
+            ?: mimeTypeForName(item.title)
+            ?: mimeTypeForName(item.uri)
+        var label = formatLabelForMime(mimeType)
+        if (mimeType == null && (uri.scheme == "content" || uri.scheme == "file")) {
+            val header = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val buffer = ByteArray(1024)
+                    val read = stream.read(buffer)
+                    if (read > 0) buffer.copyOf(read) else ByteArray(0)
+                }
+            }.getOrNull()
+            header?.let { sniffFormat(it) }?.let { sniffed ->
+                mimeType = sniffed.mimeType
+                label = sniffed.label
+            }
+        }
+        val detected = DetectedFormat(mimeType, label)
+        detectedFormats[item.uri] = detected
+        return detected
+    }
+
     fun buildMediaItem(item: VideoItem): MediaItem {
         val builder = MediaItem.Builder()
             .setUri(item.uri)
             .setMediaId(item.uri)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).build())
+        // تمرير الصيغة المعروفة للمشغل مهم خصوصاً لروابط HLS/DASH من غير امتداد.
+        detectFormat(item).mimeType?.let { builder.setMimeType(it) }
         subtitleUris[item.uri]?.let { (subtitleUri, mime) ->
             builder.setSubtitleConfigurations(
                 listOf(
@@ -416,7 +699,9 @@ fun PlayerScreen(
                             startIndex,
                             resume
                         )
-                        mediaController.playbackParameters = PlaybackParameters(speed)
+                        mediaController.playbackParameters = PlaybackParameters(
+                            if (holdSpeedActive) settings.holdSpeedMultiplier else speed
+                        )
                         mediaController.prepare()
                     } else {
                         // نفس الفيديو كان محمل قبل الخروج: نرجع لنقطة الوقوف
@@ -488,6 +773,7 @@ fun PlayerScreen(
                 manualOrientationOverride = false
                 abA = null
                 abB = null
+                cueBuffer.clear()
                 queue.getOrNull(currentIndex)?.let { item ->
                     if (item.displayWidth > 0 && item.displayHeight > 0) {
                         updateVideoDimensions(item.displayWidth, item.displayHeight)
@@ -500,7 +786,25 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                errorMsg = strings.playerError.format(error.errorCodeName)
+                val item = queue.getOrNull(mediaController.currentMediaItemIndex)
+                val detected = item?.let { detectFormat(it) }
+                errorMsg = when (playbackErrorKind(error.errorCode)) {
+                    PlaybackErrorKind.UNSUPPORTED_CONTAINER -> when {
+                        detected?.isKnownUnsupported() == true ->
+                            strings.errorUnsupportedFormat.format(detected.label)
+                        else -> strings.errorUnknownContainer
+                    }
+                    PlaybackErrorKind.MALFORMED_CONTAINER ->
+                        strings.errorMalformedContainer
+                    PlaybackErrorKind.UNSUPPORTED_CODEC ->
+                        strings.errorUnsupportedCodec
+                    PlaybackErrorKind.NETWORK -> strings.errorNetwork
+                    PlaybackErrorKind.FILE_NOT_FOUND -> strings.errorFileNotFound
+                    PlaybackErrorKind.NO_PERMISSION -> strings.errorNoPermission
+                    PlaybackErrorKind.DRM -> strings.errorDrm
+                    PlaybackErrorKind.UNKNOWN ->
+                        strings.playerError.format(error.errorCodeName)
+                }
                 isBuffering = false
             }
 
@@ -509,7 +813,32 @@ fun PlayerScreen(
             }
 
             override fun onCues(cueGroup: CueGroup) {
-                surfaceHolder.subtitleView?.setCues(cueGroup.cues)
+                // الترجمة الخارجية بنعرضها بنفسنا، فنتجاهل جمل المشغل.
+                if (externalCuesActive) return
+                if (currentSettings.subtitleDelayMs > 0) {
+                    // الترجمة الداخلية ممكن تتأخر بس: بنخزن الجملة بوقتها
+                    // وحلقة التوقيت تعرضها لما يعدي التأخير.
+                    cueBuffer.entries.add(
+                        mediaController.currentPosition to cueGroup.cues
+                    )
+                    while (cueBuffer.entries.size > 50) {
+                        cueBuffer.entries.removeAt(0)
+                    }
+                } else {
+                    surfaceHolder.subtitleView?.setCues(cueGroup.cues)
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                // بعد أي قفزة في الموضع، الجمل المخزنة ما بقتش صالحة.
+                cueBuffer.clear()
+                if (currentSettings.subtitleDelayMs > 0 && !externalCuesActive) {
+                    surfaceHolder.subtitleView?.setCues(emptyList())
+                }
             }
         }
 
@@ -525,6 +854,19 @@ fun PlayerScreen(
                 durationMs = if (mediaController.duration > 0) mediaController.duration else 0
                 currentIndex = mediaController.currentMediaItemIndex
                 syncPlaybackState(mediaController)
+
+                // عرض جمل الترجمة الداخلية اللي جه وقتها بعد التأخير.
+                val subtitleDelay = currentSettings.subtitleDelayMs
+                if (subtitleDelay > 0 && !externalCuesActive &&
+                    cueBuffer.entries.isNotEmpty()
+                ) {
+                    val targetMs = mediaController.currentPosition - subtitleDelay
+                    val due = cueBuffer.entries.lastOrNull { it.first <= targetMs }
+                    if (due != null && due.first != cueBuffer.lastShownAtMs) {
+                        cueBuffer.lastShownAtMs = due.first
+                        surfaceHolder.subtitleView?.setCues(due.second)
+                    }
+                }
 
                 val pointA = abA
                 val pointB = abB
@@ -636,6 +978,17 @@ fun PlayerScreen(
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
+            // الزوم بالقرص بيتحرك هنا: الصورة والترجمة بيكبروا مع بعض.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = zoomScale,
+                        scaleY = zoomScale,
+                        translationX = zoomOffset.x,
+                        translationY = zoomOffset.y
+                    )
+            ) {
             AndroidView(
                 factory = { ctx ->
                     FrameLayout(ctx).apply {
@@ -665,8 +1018,12 @@ fun PlayerScreen(
                                 FrameLayout.LayoutParams.MATCH_PARENT,
                                 FrameLayout.LayoutParams.MATCH_PARENT
                             )
-                            setApplyEmbeddedStyles(true)
-                            setApplyEmbeddedFontSizes(true)
+                            applySubtitleStyle(
+                                this,
+                                settings.subtitleColor,
+                                settings.subtitleBackground,
+                                settings.subtitleTextScale
+                            )
                         }
                         aspectLayout.addView(textureView)
                         aspectLayout.addView(subtitleView)
@@ -678,6 +1035,11 @@ fun PlayerScreen(
                         surfaceHolder.lastResizeMode = aspectModes[aspectIdx].first
                         surfaceHolder.lastAspectRatio = videoAspectRatio
                         surfaceHolder.lastImageAdjustments = imageAdjustments
+                        surfaceHolder.lastSubtitleStyle = Triple(
+                            settings.subtitleColor,
+                            settings.subtitleBackground,
+                            settings.subtitleTextScale
+                        )
                         applyImageAdjustments(textureView, imageAdjustments)
                     }
                 },
@@ -699,16 +1061,47 @@ fun PlayerScreen(
                         applyImageAdjustments(surfaceHolder.textureView, imageAdjustments)
                         surfaceHolder.lastImageAdjustments = imageAdjustments
                     }
+                    val subtitleStyle = Triple(
+                        settings.subtitleColor,
+                        settings.subtitleBackground,
+                        settings.subtitleTextScale
+                    )
+                    if (surfaceHolder.lastSubtitleStyle != subtitleStyle) {
+                        surfaceHolder.subtitleView?.let { view ->
+                            applySubtitleStyle(
+                                view,
+                                subtitleStyle.first,
+                                subtitleStyle.second,
+                                subtitleStyle.third
+                            )
+                        }
+                        surfaceHolder.lastSubtitleStyle = subtitleStyle
+                    }
                 },
                 modifier = Modifier.fillMaxSize()
             )
+            }
 
             if (!inPip) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(locked, settings.seekSeconds) {
+                        .pointerInput(
+                            locked,
+                            settings.seekSeconds,
+                            settings.holdSpeedMultiplier
+                        ) {
                             detectTapGestures(
+                                onPress = {
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        stopHoldSpeed()
+                                    }
+                                },
+                                onLongPress = {
+                                    if (!locked) startHoldSpeed()
+                                },
                                 onTap = {
                                     if (locked) {
                                         showFeedback(strings.screenLocked)
@@ -731,7 +1124,12 @@ fun PlayerScreen(
                                             }
                                         )
                                         showFeedback(
-                                            "⏩ " + strings.seekForward.format(settings.seekSeconds)
+                                            "⏩ " + strings.seekForward.format(
+                                        formatSecondsLabel(
+                                            settings.seekSeconds,
+                                            settings.language == AppLanguage.AR_EG
+                                        )
+                                    )
                                         )
                                     } else {
                                         mediaController.seekTo(
@@ -739,7 +1137,12 @@ fun PlayerScreen(
                                                 .coerceAtLeast(0)
                                         )
                                         showFeedback(
-                                            "⏪ " + strings.seekBack.format(settings.seekSeconds)
+                                            "⏪ " + strings.seekBack.format(
+                                        formatSecondsLabel(
+                                            settings.seekSeconds,
+                                            settings.language == AppLanguage.AR_EG
+                                        )
+                                    )
                                         )
                                     }
                                     controlsVisible = false
@@ -778,14 +1181,143 @@ fun PlayerScreen(
                                 }
                             }
                         }
+                        .pointerInput(locked) {
+                            if (locked) return@pointerInput
+                            // الزوم بالقرص: بيشتغل بس لما صباعين ينزلوا،
+                            // وبيستهلك الأحداث في مرحلة Initial قبل ما توصل
+                            // لكاشفات اللمس والسحب اللي في مرحلة Main، فطول
+                            // ما القرص شغال مفيش نقر أو صوت أو إضاءة بتتحرك.
+                            // بصباع واحد ما بنستهلكش حاجة خالص، فكل الإيماءات
+                            // التانية بتفضل شغالة زي ما هي.
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.size < 2) continue
+                                    var previousDistance = run {
+                                        val dx = pressed[0].position.x -
+                                            pressed[1].position.x
+                                        val dy = pressed[0].position.y -
+                                            pressed[1].position.y
+                                        sqrt(dx * dx + dy * dy)
+                                    }
+                                    var previousCentroid = Offset(
+                                        (pressed[0].position.x + pressed[1].position.x) / 2f,
+                                        (pressed[0].position.y + pressed[1].position.y) / 2f
+                                    )
+                                    event.changes.forEach { it.consume() }
+                                    var pinching = true
+                                    while (pinching) {
+                                        val pinchEvent =
+                                            awaitPointerEvent(PointerEventPass.Initial)
+                                        val pointers =
+                                            pinchEvent.changes.filter { it.pressed }
+                                        if (pointers.size >= 2) {
+                                            val dx = pointers[0].position.x -
+                                                pointers[1].position.x
+                                            val dy = pointers[0].position.y -
+                                                pointers[1].position.y
+                                            val distance = sqrt(dx * dx + dy * dy)
+                                            val centroid = Offset(
+                                                (pointers[0].position.x +
+                                                    pointers[1].position.x) / 2f,
+                                                (pointers[0].position.y +
+                                                    pointers[1].position.y) / 2f
+                                            )
+                                            if (previousDistance > 0f) {
+                                                zoomScale = (zoomScale *
+                                                    distance / previousDistance)
+                                                    .coerceIn(1f, 4f)
+                                            }
+                                            if (zoomScale > 1f) {
+                                                val moved = zoomOffset +
+                                                    (centroid - previousCentroid)
+                                                zoomOffset = Offset(
+                                                    moved.x.coerceIn(
+                                                        -size.width / 2f,
+                                                        size.width / 2f
+                                                    ),
+                                                    moved.y.coerceIn(
+                                                        -size.height / 2f,
+                                                        size.height / 2f
+                                                    )
+                                                )
+                                            }
+                                            previousDistance = distance
+                                            previousCentroid = centroid
+                                            pinchEvent.changes.forEach { it.consume() }
+                                        } else {
+                                            pinchEvent.changes.forEach { it.consume() }
+                                            pinching = false
+                                        }
+                                    }
+                                    if (zoomScale <= 1.01f) {
+                                        zoomScale = 1f
+                                        zoomOffset = Offset.Zero
+                                    }
+                                    showFeedback("${(zoomScale * 100).roundToInt()}%")
+                                    // نستهلك رفع الصباع الأخير كمان عشان ما يتحسبش نقرة.
+                                    var waitingRelease = true
+                                    while (waitingRelease) {
+                                        val releaseEvent =
+                                            awaitPointerEvent(PointerEventPass.Initial)
+                                        releaseEvent.changes.forEach { it.consume() }
+                                        if (releaseEvent.changes.none { it.pressed }) {
+                                            waitingRelease = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
                 )
             }
 
-            if (volumeOverlayVisible && !inPip) {
+            AnimatedVisibility(
+                visible = holdSpeedActive && !inPip,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 76.dp),
+                enter = fadeIn(tween(durationMillis = 160)) +
+                    slideInVertically(tween(durationMillis = 200)) { -it / 2 } +
+                    scaleIn(tween(durationMillis = 200), initialScale = 0.92f),
+                exit = fadeOut(tween(durationMillis = 140)) +
+                    slideOutVertically(tween(durationMillis = 160)) { -it / 2 } +
+                    scaleOut(tween(durationMillis = 160), targetScale = 0.92f)
+            ) {
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 76.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Speed,
+                        contentDescription = strings.holdSpeedActive,
+                        tint = StarGold
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "${strings.holdSpeedActive} " +
+                            formatSpeedMultiplier(settings.holdSpeedMultiplier),
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = volumeOverlayVisible && !inPip,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (holdSpeedActive) 132.dp else 76.dp),
+                enter = fadeIn(tween(durationMillis = 160)) +
+                    slideInVertically(tween(durationMillis = 200)) { -it / 2 },
+                exit = fadeOut(tween(durationMillis = 140)) +
+                    slideOutVertically(tween(durationMillis = 160)) { -it / 2 }
+            ) {
+                Row(
+                    modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black.copy(alpha = 0.65f))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -812,16 +1344,22 @@ fun PlayerScreen(
                 }
             }
 
-            feedback?.let { text ->
+            AnimatedVisibility(
+                visible = feedback != null && !inPip,
+                modifier = Modifier.align(Alignment.Center),
+                enter = fadeIn(tween(durationMillis = 160)) +
+                    scaleIn(tween(durationMillis = 200), initialScale = 0.9f),
+                exit = fadeOut(tween(durationMillis = 160)) +
+                    scaleOut(tween(durationMillis = 160), targetScale = 0.94f)
+            ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black.copy(alpha = 0.65f))
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
                     Text(
-                        text,
+                        lastFeedback,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
@@ -829,22 +1367,33 @@ fun PlayerScreen(
                 }
             }
 
-            if (isBuffering && playWhenReady && errorMsg == null && !inPip) {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center),
-                    color = StarGold
-                )
+            AnimatedVisibility(
+                visible = isBuffering && playWhenReady && errorMsg == null && !inPip,
+                modifier = Modifier.align(Alignment.Center),
+                enter = fadeIn(tween(durationMillis = 180)) +
+                    scaleIn(tween(durationMillis = 220), initialScale = 0.85f),
+                exit = fadeOut(tween(durationMillis = 140)) +
+                    scaleOut(tween(durationMillis = 140), targetScale = 0.9f)
+            ) {
+                CircularProgressIndicator(color = StarGold)
             }
 
-            if (locked && !inPip) {
+            AnimatedVisibility(
+                visible = locked && !inPip,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(16.dp),
+                enter = fadeIn(tween(durationMillis = 180)) +
+                    slideInHorizontally(tween(durationMillis = 220)) { -it },
+                exit = fadeOut(tween(durationMillis = 140)) +
+                    slideOutHorizontally(tween(durationMillis = 160)) { -it }
+            ) {
                 IconButton(
                     onClick = {
                         locked = false
                         controlsVisible = true
                     },
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(16.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.5f))
                 ) {
@@ -856,7 +1405,13 @@ fun PlayerScreen(
                 }
             }
 
-            if (controlsVisible && !locked && !inPip) {
+            AnimatedVisibility(
+                visible = controlsVisible && !locked && !inPip,
+                enter = fadeIn(tween(durationMillis = 200)) +
+                    scaleIn(tween(durationMillis = 240), initialScale = 0.985f),
+                exit = fadeOut(tween(durationMillis = 170)) +
+                    scaleOut(tween(durationMillis = 190), targetScale = 0.985f)
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -884,7 +1439,13 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (abA != null || abB != null) {
+                        AnimatedVisibility(
+                            visible = abA != null || abB != null,
+                            enter = fadeIn(tween(durationMillis = 160)) +
+                                scaleIn(tween(durationMillis = 180), initialScale = 0.8f),
+                            exit = fadeOut(tween(durationMillis = 120)) +
+                                scaleOut(tween(durationMillis = 120), targetScale = 0.8f)
+                        ) {
                             Text(
                                 "A-B",
                                 color = StarGold,
@@ -892,7 +1453,13 @@ fun PlayerScreen(
                                 modifier = Modifier.padding(horizontal = 4.dp)
                             )
                         }
-                        if (sleepEndAt > 0) {
+                        AnimatedVisibility(
+                            visible = sleepEndAt > 0,
+                            enter = fadeIn(tween(durationMillis = 160)) +
+                                scaleIn(tween(durationMillis = 180), initialScale = 0.8f),
+                            exit = fadeOut(tween(durationMillis = 120)) +
+                                scaleOut(tween(durationMillis = 120), targetScale = 0.8f)
+                        ) {
                             Icon(
                                 Icons.Filled.Bedtime,
                                 contentDescription = strings.sleepTimer,
@@ -907,12 +1474,14 @@ fun PlayerScreen(
                                 tint = Color.White
                             )
                         }
-                        IconButton(onClick = { activity.enterPip() }) {
-                            Icon(
-                                Icons.Filled.PictureInPictureAlt,
-                                contentDescription = strings.pip,
-                                tint = Color.White
-                            )
+                        if (settings.backgroundPlayback) {
+                            IconButton(onClick = { activity.enterPip() }) {
+                                Icon(
+                                    Icons.Filled.PictureInPictureAlt,
+                                    contentDescription = strings.pip,
+                                    tint = Color.White
+                                )
+                            }
                         }
                         IconButton(onClick = {
                             locked = true
@@ -967,12 +1536,33 @@ fun PlayerScreen(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlaying) strings.pause else strings.play,
-                                tint = Color.Black,
-                                modifier = Modifier.size(44.dp)
-                            )
+                            AnimatedContent(
+                                targetState = isPlaying,
+                                transitionSpec = {
+                                    (fadeIn(tween(durationMillis = 140)) +
+                                        scaleIn(
+                                            tween(durationMillis = 180),
+                                            initialScale = 0.75f
+                                        )) togetherWith
+                                        (fadeOut(tween(durationMillis = 100)) +
+                                            scaleOut(
+                                                tween(durationMillis = 120),
+                                                targetScale = 0.75f
+                                            ))
+                                },
+                                label = "playPauseIcon"
+                            ) { playing ->
+                                Icon(
+                                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = if (playing) {
+                                        strings.pause
+                                    } else {
+                                        strings.play
+                                    },
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                            }
                         }
                         Spacer(Modifier.width(24.dp))
                         IconButton(
@@ -997,6 +1587,47 @@ fun PlayerScreen(
                     ) {
                         val shownPosition = scrubbing?.let { (it * durationMs).toLong() }
                             ?: positionMs
+                        // معاينة المشهد أثناء السحب: صورة صغيرة ووقتها
+                        // بتتحرك فوق الشريط مع صباعك.
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val previewFraction = scrubbing ?: 0f
+                            val previewX = (maxWidth * previewFraction - 80.dp)
+                                .coerceIn(0.dp, (maxWidth - 160.dp).coerceAtLeast(0.dp))
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = scrubbing != null,
+                                modifier = Modifier.offset(x = previewX),
+                                enter = fadeIn(tween(durationMillis = 140)) +
+                                    scaleIn(tween(durationMillis = 180), initialScale = 0.9f),
+                                exit = fadeOut(tween(durationMillis = 120)) +
+                                    scaleOut(tween(durationMillis = 140), targetScale = 0.9f)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .width(160.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.Black.copy(alpha = 0.8f))
+                                        .padding(6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    previewBitmap?.let { bitmap ->
+                                        Image(
+                                            bitmap = bitmap,
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                    }
+                                    Text(
+                                        formatDuration(shownPosition),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -1007,26 +1638,56 @@ fun PlayerScreen(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            Slider(
-                                value = if (durationMs > 0) {
-                                    scrubbing ?: (positionMs.toFloat() / durationMs)
-                                } else {
-                                    0f
-                                },
-                                onValueChange = { scrubbing = it },
-                                onValueChangeFinished = {
-                                    scrubbing?.let { fraction ->
-                                        controller?.seekTo((fraction * durationMs).toLong())
+                            Box(modifier = Modifier.weight(1f)) {
+                                Slider(
+                                    value = if (durationMs > 0) {
+                                        scrubbing ?: (positionMs.toFloat() / durationMs)
+                                    } else {
+                                        0f
+                                    },
+                                    onValueChange = { scrubbing = it },
+                                    onValueChangeFinished = {
+                                        scrubbing?.let { fraction ->
+                                            controller?.seekTo(
+                                                (fraction * durationMs).toLong()
+                                            )
+                                        }
+                                        scrubbing = null
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = StarGold,
+                                        activeTrackColor = StarGold,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                // نقط العلامات المرجعية تحت شريط التقدم.
+                                if (durationMs > 0 && bookmarks.isNotEmpty()) {
+                                    BoxWithConstraints(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .align(Alignment.BottomCenter)
+                                    ) {
+                                        bookmarks.forEach { bookmark ->
+                                            val fraction = (bookmark.positionMs.toFloat() /
+                                                durationMs).coerceIn(0f, 1f)
+                                            val dotX = (maxWidth * fraction - 3.dp)
+                                                .coerceIn(
+                                                    0.dp,
+                                                    (maxWidth - 6.dp).coerceAtLeast(0.dp)
+                                                )
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset(x = dotX)
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(StarGold)
+                                            )
+                                        }
                                     }
-                                    scrubbing = null
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = StarGold,
-                                    activeTrackColor = StarGold,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
+                                }
+                            }
                             Text(
                                 "-" + formatDuration(
                                     (durationMs - shownPosition).coerceAtLeast(0)
@@ -1050,7 +1711,13 @@ fun PlayerScreen(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    String.format(Locale.US, "%.2gx", speed),
+                                    formatSpeedMultiplier(
+                                        if (holdSpeedActive) {
+                                            settings.holdSpeedMultiplier
+                                        } else {
+                                            speed
+                                        }
+                                    ),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1089,6 +1756,52 @@ fun PlayerScreen(
                                     tint = Color.White
                                 )
                             }
+                            IconButton(onClick = {
+                                val nextMode = (settings.repeatMode + 1) % 3
+                                onSettingsChanged(settings.copy(repeatMode = nextMode))
+                                showFeedback(
+                                    when (nextMode) {
+                                        1 -> strings.repeatAll
+                                        2 -> strings.repeatOne
+                                        else -> strings.repeatOff
+                                    }
+                                )
+                            }) {
+                                Icon(
+                                    if (settings.repeatMode == 2) {
+                                        Icons.Filled.RepeatOne
+                                    } else {
+                                        Icons.Filled.Repeat
+                                    },
+                                    contentDescription = when (settings.repeatMode) {
+                                        1 -> strings.repeatAll
+                                        2 -> strings.repeatOne
+                                        else -> strings.repeatOff
+                                    },
+                                    tint = if (settings.repeatMode != 0) {
+                                        StarGold
+                                    } else {
+                                        Color.White
+                                    }
+                                )
+                            }
+                            IconButton(onClick = {
+                                val nextShuffle = !settings.shuffle
+                                onSettingsChanged(settings.copy(shuffle = nextShuffle))
+                                showFeedback(
+                                    if (nextShuffle) strings.shuffleOn else strings.shuffleOff
+                                )
+                            }) {
+                                Icon(
+                                    Icons.Filled.Shuffle,
+                                    contentDescription = if (settings.shuffle) {
+                                        strings.shuffleOn
+                                    } else {
+                                        strings.shuffleOff
+                                    },
+                                    tint = if (settings.shuffle) StarGold else Color.White
+                                )
+                            }
                         }
                     }
                 }
@@ -1101,7 +1814,37 @@ fun PlayerScreen(
             onDismissRequest = { showSpeed = false },
             title = { Text(strings.speedTitle) },
             text = {
-                LazyColumn {
+                Column {
+                    Text(
+                        strings.holdSpeed,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = LocalStarPalette.current.text
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        strings.holdSpeedHint,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalStarPalette.current.muted
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppDefaults.HOLD_SPEED_MULTIPLIERS.forEach { option ->
+                            FilterChip(
+                                selected = option == settings.holdSpeedMultiplier,
+                                onClick = {
+                                    onSettingsChanged(
+                                        settings.copy(holdSpeedMultiplier = option)
+                                    )
+                                },
+                                label = { Text(formatSpeedMultiplier(option)) }
+                            )
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
                     items(AppDefaults.PLAYBACK_SPEEDS) { option ->
                         Row(
                             modifier = Modifier
@@ -1109,14 +1852,19 @@ fun PlayerScreen(
                                 .clickable {
                                     speed = option
                                     onSettingsChanged(settings.copy(playbackSpeed = option))
-                                    controller?.playbackParameters = PlaybackParameters(option)
+                                    if (holdSpeedActive) {
+                                        speedBeforeHold = option
+                                    } else {
+                                        controller?.playbackParameters =
+                                            PlaybackParameters(option)
+                                    }
                                     showSpeed = false
                                 }
                                 .padding(vertical = 12.dp, horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                String.format(Locale.US, "%.2gx", option),
+                                formatSpeedMultiplier(option),
                                 fontWeight = if (option == speed) {
                                     FontWeight.ExtraBold
                                 } else {
@@ -1137,6 +1885,7 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
             },
@@ -1290,9 +2039,43 @@ fun PlayerScreen(
                         showMenu = false
                         launchSubtitlePicker()
                     }
-                    MenuRow(Icons.Filled.PictureInPictureAlt, strings.pip) {
+                    MenuRow(Icons.Filled.Subtitles, strings.subtitleSync) {
                         showMenu = false
-                        activity.enterPip()
+                        showSubtitleSync = true
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    MenuRow(Icons.Filled.BookmarkAdd, strings.addBookmark) {
+                        bookmarkPositionMs = controller?.currentPosition ?: positionMs
+                        bookmarkName = formatDuration(bookmarkPositionMs)
+                        showMenu = false
+                        showAddBookmark = true
+                    }
+                    MenuRow(Icons.Filled.Bookmarks, strings.bookmarks) {
+                        showMenu = false
+                        showBookmarks = true
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    MenuRow(Icons.Filled.PhotoCamera, strings.screenshot) {
+                        showMenu = false
+                        takeScreenshot()
+                    }
+                    MenuRow(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        strings.openInOtherPlayer
+                    ) {
+                        showMenu = false
+                        openCurrentInOtherPlayer()
+                    }
+                    MenuRow(Icons.Filled.ZoomOutMap, strings.zoomReset) {
+                        zoomScale = 1f
+                        zoomOffset = Offset.Zero
+                        showMenu = false
+                    }
+                    if (settings.backgroundPlayback) {
+                        MenuRow(Icons.Filled.PictureInPictureAlt, strings.pip) {
+                            showMenu = false
+                            activity.enterPip()
+                        }
                     }
                 }
             },
@@ -1302,11 +2085,282 @@ fun PlayerScreen(
         )
     }
 
+    if (showSubtitleSync) {
+        val palette = LocalStarPalette.current
+        val delayMs = settings.subtitleDelayMs
+        val delayLabel = when {
+            delayMs > 0 -> String.format(Locale.US, "+%.1fs", delayMs / 1000f)
+            delayMs < 0 -> String.format(Locale.US, "%.1fs", delayMs / 1000f)
+            else -> "0s"
+        }
+        AlertDialog(
+            onDismissRequest = { showSubtitleSync = false },
+            title = { Text(strings.subtitleSync) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        strings.subtitleDelay,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.text
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        delayLabel,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp,
+                        color = palette.accent
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            onSettingsChanged(
+                                settings.copy(
+                                    subtitleDelayMs = (delayMs - 500).coerceIn(-10_000, 10_000)
+                                )
+                            )
+                        }) {
+                            Text(strings.subtitleEarlier)
+                        }
+                        OutlinedButton(onClick = {
+                            onSettingsChanged(settings.copy(subtitleDelayMs = 0))
+                        }) {
+                            Text(strings.subtitleDelayReset)
+                        }
+                        OutlinedButton(onClick = {
+                            onSettingsChanged(
+                                settings.copy(
+                                    subtitleDelayMs = (delayMs + 500).coerceIn(-10_000, 10_000)
+                                )
+                            )
+                        }) {
+                            Text(strings.subtitleLater)
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "${strings.subtitleSize}: " +
+                            "${(settings.subtitleTextScale * 100).roundToInt()}%",
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.text
+                    )
+                    Slider(
+                        value = settings.subtitleTextScale,
+                        onValueChange = { value ->
+                            onSettingsChanged(settings.copy(subtitleTextScale = value))
+                        },
+                        valueRange = 0.7f..1.6f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = StarGold,
+                            activeTrackColor = StarGold,
+                            inactiveTrackColor = palette.muted.copy(alpha = 0.3f)
+                        )
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        strings.subtitleColor,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.text
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            strings.colorWhite,
+                            strings.colorYellow,
+                            strings.colorCyan,
+                            strings.colorGreen
+                        ).forEachIndexed { index, label ->
+                            FilterChip(
+                                selected = settings.subtitleColor == index,
+                                onClick = {
+                                    onSettingsChanged(settings.copy(subtitleColor = index))
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        strings.subtitleBackground,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.text
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            strings.backgroundNone,
+                            strings.backgroundTranslucent,
+                            strings.backgroundBlack
+                        ).forEachIndexed { index, label ->
+                            FilterChip(
+                                selected = settings.subtitleBackground == index,
+                                onClick = {
+                                    onSettingsChanged(
+                                        settings.copy(subtitleBackground = index)
+                                    )
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        strings.subtitleSyncHint,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.muted
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSubtitleSync = false }) { Text(strings.close) }
+            }
+        )
+    }
+
+    if (showAddBookmark) {
+        AlertDialog(
+            onDismissRequest = { showAddBookmark = false },
+            title = { Text(strings.addBookmark) },
+            text = {
+                Column {
+                    Text(
+                        formatDuration(bookmarkPositionMs),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = LocalStarPalette.current.accent
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = bookmarkName,
+                        onValueChange = { bookmarkName = it },
+                        label = { Text(strings.bookmarkName) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val item = currentItem
+                    if (item != null) {
+                        bookmarks = store.addBookmark(
+                            item.uri,
+                            Bookmark(
+                                positionMs = bookmarkPositionMs,
+                                label = bookmarkName.ifBlank {
+                                    formatDuration(bookmarkPositionMs)
+                                }
+                            )
+                        )
+                        showFeedback(strings.bookmarkAdded)
+                    }
+                    showAddBookmark = false
+                }) {
+                    Text(strings.addBookmark)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddBookmark = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    if (showBookmarks) {
+        val palette = LocalStarPalette.current
+        AlertDialog(
+            onDismissRequest = { showBookmarks = false },
+            title = { Text(strings.bookmarks) },
+            text = {
+                if (bookmarks.isEmpty()) {
+                    Text(strings.noBookmarks, color = palette.muted)
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                        items(bookmarks) { bookmark ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        controller?.seekTo(bookmark.positionMs)
+                                        showBookmarks = false
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Filled.Bookmarks,
+                                    contentDescription = null,
+                                    tint = palette.accent
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        bookmark.label,
+                                        color = palette.text,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        formatDuration(bookmark.positionMs),
+                                        color = palette.muted,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    val item = currentItem
+                                    if (item != null) {
+                                        bookmarks = store.deleteBookmark(item.uri, bookmark)
+                                    }
+                                }) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = strings.deleteBookmark,
+                                        tint = palette.muted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBookmarks = false }) { Text(strings.close) }
+            }
+        )
+    }
+
     errorMsg?.let { message ->
         AlertDialog(
             onDismissRequest = { errorMsg = null },
             title = { Text(strings.playbackProblem) },
-            text = { Text(message) },
+            text = {
+                Column {
+                    Text(message)
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = {
+                            errorMsg = null
+                            openCurrentInOtherPlayer()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.openInOtherPlayer)
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     errorMsg = null

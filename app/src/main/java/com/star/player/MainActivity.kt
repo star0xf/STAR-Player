@@ -69,6 +69,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        PlayerHolder.appInForeground = true
+    }
+
+    override fun onStop() {
+        PlayerHolder.appInForeground = false
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -86,12 +96,13 @@ class MainActivity : ComponentActivity() {
     /** عند الخروج من التطبيق أثناء التشغيل: ادخل PiP بدل ما تقفل. */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (PlayerHolder.playerOpen && PlayerHolder.isPlaying) {
+        if (PlayerHolder.backgroundPlayback && PlayerHolder.playerOpen && PlayerHolder.isPlaying) {
             enterPip()
         }
     }
 
     fun enterPip() {
+        if (!PlayerHolder.backgroundPlayback) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val width = PlayerHolder.videoWidth.coerceAtLeast(1)
         val height = PlayerHolder.videoHeight.coerceAtLeast(1)

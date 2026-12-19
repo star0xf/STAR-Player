@@ -41,6 +41,8 @@ import com.star.player.core.settings.ThemeMode
 import com.star.player.core.theme.LocalStarPalette
 import com.star.player.core.theme.starFontFamily
 import com.star.player.shared.ImageAdjustmentControls
+import com.star.player.shared.formatSecondsLabel
+import com.star.player.shared.formatSpeedMultiplier
 import kotlin.math.roundToInt
 
 @Composable
@@ -136,10 +138,28 @@ fun SettingsScreen(
                 SectionLabel(strings.seekSeconds)
                 ChoiceRow(
                     options = AppDefaults.SEEK_SECOND_OPTIONS.map {
-                        it to strings.seconds.format(it)
+                        it to formatSecondsLabel(it, settings.language == AppLanguage.AR_EG)
                     },
                     selected = settings.seekSeconds,
                     onSelect = { onSettingsChanged(settings.copy(seekSeconds = it)) }
+                )
+
+                Spacer(Modifier.height(16.dp))
+                SectionLabel(strings.holdSpeed)
+                ChoiceRow(
+                    options = AppDefaults.HOLD_SPEED_MULTIPLIERS.map {
+                        it to formatSpeedMultiplier(it)
+                    },
+                    selected = settings.holdSpeedMultiplier,
+                    onSelect = {
+                        onSettingsChanged(settings.copy(holdSpeedMultiplier = it))
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    strings.holdSpeedHint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(Modifier.height(16.dp))
@@ -153,6 +173,31 @@ fun SettingsScreen(
                     selected = settings.orientationMode,
                     onSelect = { onSettingsChanged(settings.copy(orientationMode = it)) }
                 )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            strings.backgroundPlayback,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            strings.backgroundPlaybackHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.backgroundPlayback,
+                        onCheckedChange = {
+                            onSettingsChanged(settings.copy(backgroundPlayback = it))
+                        }
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     strings.orientationHint,

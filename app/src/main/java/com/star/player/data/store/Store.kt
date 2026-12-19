@@ -8,6 +8,9 @@ import com.star.player.data.model.VideoItem
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** علامة مرجعية جوه فيديو: مكانها بالملي ثانية واسم يختاره المستخدم. */
+data class Bookmark(val positionMs: Long, val label: String)
+
 /**
  * الحفظ المحلي لبيانات المشاهدة والمكتبة:
  * مكان الوقوف، السجل ووقت آخر مشاهدة، المفضلة، القوائم، والفيديوهات الجديدة.
@@ -34,6 +37,54 @@ class Store(context: Context) {
     }
 
     fun clearResume(uri: String) = prefs.edit().remove(resumeKey(uri)).apply()
+
+    // --- العلامات المرجعية ---
+    fun bookmarks(uri: String): List<Bookmark> {
+        val raw = prefs.getString(bookmarksKey(uri), null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            List(arr.length()) { index ->
+                val obj = arr.getJSONObject(index)
+                Bookmark(
+                    positionMs = obj.optLong(KEY_BOOKMARK_POSITION),
+                    label = obj.optString(KEY_BOOKMARK_LABEL)
+                )
+            }.sortedBy { it.positionMs }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addBookmark(uri: String, bookmark: Bookmark): List<Bookmark> {
+        val updated = (bookmarks(uri) + bookmark)
+            .sortedBy { it.positionMs }
+            .take(BOOKMARKS_LIMIT)
+        saveBookmarks(uri, updated)
+        return updated
+    }
+
+    fun deleteBookmark(uri: String, bookmark: Bookmark): List<Bookmark> {
+        val list = bookmarks(uri).toMutableList()
+        val index = list.indexOfFirst {
+            it.positionMs == bookmark.positionMs && it.label == bookmark.label
+        }
+        if (index >= 0) list.removeAt(index)
+        saveBookmarks(uri, list)
+        return list
+    }
+
+    private fun saveBookmarks(uri: String, list: List<Bookmark>) {
+        val arr = JSONArray().apply {
+            list.forEach { bookmark ->
+                put(
+                    JSONObject()
+                        .put(KEY_BOOKMARK_POSITION, bookmark.positionMs)
+                        .put(KEY_BOOKMARK_LABEL, bookmark.label)
+                )
+            }
+        }
+        prefs.edit().putString(bookmarksKey(uri), arr.toString()).apply()
+    }
 
     // --- السجل ووقت آخر مشاهدة ---
     fun history(): List<VideoItem> = readVideoList(KEY_HISTORY)
@@ -125,7 +176,7 @@ class Store(context: Context) {
 
     /**
      * بعد حذف ملفات فعلية من الجهاز: نشيل أي أثر لها من المفضلة والسجل والقوائم
-     * وعلامات الجديد ومكان الوقوف، عشان ما تظهرش روابط ميتة في الواجهة.
+     * وعلامات الجديد ومكان الوقوف والعلامات المرجعية، عشان ما تظهرش روابط ميتة في الواجهة.
      */
     fun removeVideos(uris: Collection<String>) {
         if (uris.isEmpty()) return
@@ -157,7 +208,10 @@ class Store(context: Context) {
                 KEY_NEW_VIDEO_URIS,
                 readStringSet(KEY_NEW_VIDEO_URIS) - uriSet
             )
-        uriSet.forEach { editor.remove(resumeKey(it)) }
+        uriSet.forEach {
+            editor.remove(resumeKey(it))
+            editor.remove(bookmarksKey(it))
+        }
         editor.apply()
     }
 
@@ -247,6 +301,8 @@ class Store(context: Context) {
 
     private fun resumeKey(uri: String): String = "resume_$uri"
 
+    private fun bookmarksKey(uri: String): String = "bookmarks_$uri"
+
     private companion object {
         const val PREFS_NAME = "star_player"
         const val KEY_HISTORY = "history"
@@ -260,5 +316,8 @@ class Store(context: Context) {
         const val LAST_WATCHED_LIMIT = 1000
         const val RESUME_MIN_POSITION_MS = 5_000L
         const val RESUME_END_MARGIN_MS = 10_000L
+        const val BOOKMARKS_LIMIT = 200
+        const val KEY_BOOKMARK_POSITION = "p"
+        const val KEY_BOOKMARK_LABEL = "l"
     }
 }
