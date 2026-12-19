@@ -103,28 +103,3 @@ app/src/test/java/com/star/player/   # اختبارات منطق الجديد و
 الخطوط العربية المدمجة من عائلة Noto: Noto Sans Arabic وNoto Kufi Arabic
 وNoto Naskh Arabic وNoto Nastaliq Urdu، ومتاحة تحت رخصة SIL Open Font License 1.1.
 
-
-## تجهيز تحديثات التطبيق
-
-التحديث الذاتي محتاج مكان ثابت على HTTPS لملف `update.json` وملف APK.
-فيه مثال جاهز في `update.json` في جذر المشروع.
-
-1. ارفع `update.json` وملف APK الجديد على HTTPS (مثلاً GitHub Releases أو سيرفرك).
-2. في `update.json` حط `versionCode` أعلى من النسخة الحالية، و`versionName`،
-   ورابط `apkUrl` المباشر، وملاحظات الإصدار. `sha256` اختياري لكنه مفضل.
-3. قبل بناء النسخة اللي هتوصل للمستخدمين، حط رابط ملف التحديث في
-   `gradle.properties`:
-
-   ```properties
-   starPlayerUpdateManifestUrl=https://example.com/star-player/update.json
-   ```
-
-4. كل النسخ لازم تكون بنفس `applicationId` وبنفس مفتاح التوقيع، وكل تحديث
-   لازم `versionCode` بتاعه يكون أعلى. لو مفتاح التوقيع اتغير، أندرويد هيرفض
-   تثبيت التحديث فوق النسخة القديمة.
-5. أول نسخة فيها ميزة التحديث لازم تتثبت يدوياً مرة واحدة؛ النسخ اللي بعدها
-   تقدر تنزّل وتثبّت التحديث من جوه التطبيق بعد موافقة المستخدم وأندرويد.
-
-> التوقيع الحالي في `release` بيستخدم Debug key. ده مناسب للتجربة على نفس
-> الجهاز، لكن للنشر الحقيقي اعمل Keystore خاص بيك واحتفظ بنسخة احتياطية منه،
-> واستخدمه في كل النسخ.
