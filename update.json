@@ -1,8 +1,8 @@
 {
-  "versionCode": 6,
-  "versionName": "1.5",
+  "versionCode": 5,
+  "versionName": "1.4",
   "apkUrl": "https://github.com/star0xf/STAR-Players/releases/latest/download/STAR-Player.apk",
-  "releaseNotes": "؛دث وانت ساكت",
-  "sha256": "",
+  "releaseNotes": "إصلاح مشاكل التشغيل\nإضافة مميزات جديدة",
+  "sha256": "C69E4584F5EE6DE3CA5BFA95001750F49079A7C47D60E8CB73D0621A21F0DEE3",
   "mandatory": false
 }
