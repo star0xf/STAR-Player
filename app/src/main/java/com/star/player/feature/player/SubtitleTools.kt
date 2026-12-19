@@ -32,12 +32,33 @@ data class ParsedCue(
  * لو القراءة فشلت أو الملف مش معروف، بيرجع قائمة فاضية والمشغل
  * بيكمل بالطريقة العادية بتاعة MediaItem.
  */
+private const val MAX_SUBTITLE_BYTES = 8 * 1024 * 1024
+
 fun parseSubtitleFile(context: Context, uri: Uri): List<ParsedCue> {
-    val raw = runCatching {
+    val bytes = runCatching {
         context.contentResolver.openInputStream(uri)?.use { stream ->
-            stream.readBytes().toString(Charsets.UTF_8)
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > MAX_SUBTITLE_BYTES) return@use null
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
         }
     }.getOrNull() ?: return emptyList()
+    val utf8 = bytes.toString(Charsets.UTF_8)
+    // ملفات SRT عربية كتير بترميز Windows-1256؛ لو UTF-8 طلّع علامات
+    // استبدال كتير، جرّب الترميز التاني بدل عرض حروف مشوهة.
+    val raw = if (utf8.count { it == '\uFFFD' } > 8) {
+        runCatching { bytes.toString(java.nio.charset.Charset.forName("windows-1256")) }
+            .getOrDefault(utf8)
+    } else {
+        utf8
+    }
     // علامة BOM في أول الملف بتخرب أول سطر، نشيلها.
     val text = raw.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
     val cues = when {
@@ -48,6 +69,42 @@ fun parseSubtitleFile(context: Context, uri: Uri): List<ParsedCue> {
     }
     return cues.filter { it.text.isNotBlank() && it.endMs > it.startMs }
         .sortedBy { it.startMs }
+}
+
+/**
+ * نص الجمل النشطة عند وقت معين. الجمل مرتبة بوقت البداية، فبحث ثنائي
+ * بدل فلترة ملف الترجمة كله عشرين مرة في الثانية أثناء التشغيل.
+ */
+fun activeCueText(cues: List<ParsedCue>, effectiveMs: Long): String {
+    if (cues.isEmpty() || effectiveMs < 0) return ""
+    var low = 0
+    var high = cues.lastIndex
+    var candidate = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        if (cues[mid].startMs <= effectiveMs) {
+            candidate = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    if (candidate < 0) return ""
+    // جمل متداخلة نادرة؛ نرجع لورا بس طول ما الجملة اللي قبلها لسه شغالة.
+    var first = candidate
+    while (first > 0 && cues[first - 1].endMs > effectiveMs &&
+        candidate - first < 8
+    ) {
+        first--
+    }
+    val active = ArrayList<String>(2)
+    for (index in first..candidate) {
+        val cue = cues[index]
+        if (effectiveMs >= cue.startMs && effectiveMs < cue.endMs) {
+            active.add(cue.text)
+        }
+    }
+    return active.joinToString("\n")
 }
 
 /** SRT وVTT شبه بعض: سطر توقيت فيه --> وبعده سطور النص لحد سطر فاضي. */
@@ -237,13 +294,17 @@ fun saveScreenshot(context: Context, bitmap: Bitmap): Boolean {
  * هنا متزامنة على نفس الكائن، وبنعيد تهيئته بس لما الفيديو يتغير.
  */
 class PreviewFrameSource {
-    private val retriever = MediaMetadataRetriever()
+    private var retriever = MediaMetadataRetriever()
     private var configuredUri: String? = null
 
     @Synchronized
     fun frameAt(context: Context, uri: String, positionMs: Long): Bitmap? {
-        return runCatching {
+        return try {
             if (configuredUri != uri) {
+                // لو التهيئة فشلت، ما نسيبش المصدر القديم متسجل كأنه جاهز.
+                configuredUri = null
+                runCatching { retriever.release() }
+                retriever = MediaMetadataRetriever()
                 if (uri.startsWith("http://") || uri.startsWith("https://")) {
                     retriever.setDataSource(uri, HashMap())
                 } else {
@@ -252,17 +313,24 @@ class PreviewFrameSource {
                 configuredUri = uri
             }
             val frame = retriever.getFrameAtTime(
-                positionMs * 1000,
+                positionMs.coerceAtLeast(0L) * 1000,
                 MediaMetadataRetriever.OPTION_CLOSEST_SYNC
             ) ?: return null
             // نصغر الصورة لعرض 320 عشان المعاينة خفيفة وما تاكلش ذاكرة.
             if (frame.width > 320) {
                 val scaledHeight = (frame.height * 320f / frame.width).toInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(frame, 320, scaledHeight, true)
+                val scaled = Bitmap.createScaledBitmap(frame, 320, scaledHeight, true)
+                if (scaled !== frame) frame.recycle()
+                scaled
             } else {
                 frame
             }
-        }.getOrNull()
+        } catch (e: Exception) {
+            configuredUri = null
+            runCatching { retriever.release() }
+            retriever = MediaMetadataRetriever()
+            null
+        }
     }
 
     @Synchronized

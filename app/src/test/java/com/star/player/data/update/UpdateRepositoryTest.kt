@@ -26,7 +26,7 @@ class UpdateRepositoryTest {
     fun sha256IsNormalizedForComparison() {
         assertEquals(
             "abcd1234",
-            UpdateRepository.normalizeSha256(" AB:CD 12:34 ")
+            UpdateRepository.normalizeSha256("sha256: AB:CD 12:34 ")
         )
     }
 }

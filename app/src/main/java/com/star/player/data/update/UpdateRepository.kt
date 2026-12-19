@@ -36,6 +36,10 @@ sealed interface UpdateCheckResult {
 enum class UpdateDownloadFailure {
     NETWORK,
     INVALID_APK,
+    SHA_MISMATCH,
+    VERSION_MISMATCH,
+    SIGNATURE_MISMATCH,
+    STORAGE,
     CANCELLED
 }
 
@@ -125,6 +129,10 @@ object UpdateRepository {
             if (totalBytes > MAX_APK_BYTES) {
                 throw UpdateDownloadException(UpdateDownloadFailure.INVALID_APK)
             }
+            // مساحة فاضية معروفة قبل ما نبدأ، بدل فشل غامض في نص التنزيل.
+            if (totalBytes > 0 && updatesDir.usableSpace in 1 until totalBytes) {
+                throw UpdateDownloadException(UpdateDownloadFailure.STORAGE)
+            }
 
             var downloadedBytes = 0L
             var lastPercent = -1
@@ -158,10 +166,14 @@ object UpdateRepository {
             if (downloadedBytes <= 0L) {
                 throw UpdateDownloadException(UpdateDownloadFailure.INVALID_APK)
             }
+            if (totalBytes > 0 && downloadedBytes != totalBytes) {
+                // اتصال اتقطع في النص: الملف ناقص ومش هنحاول نثبته.
+                throw UpdateDownloadException(UpdateDownloadFailure.NETWORK)
+            }
             if (update.sha256.isNotBlank()) {
                 val actualSha256 = sha256(partFile)
                 if (!actualSha256.equals(normalizeSha256(update.sha256), ignoreCase = true)) {
-                    throw UpdateDownloadException(UpdateDownloadFailure.INVALID_APK)
+                    throw UpdateDownloadException(UpdateDownloadFailure.SHA_MISMATCH)
                 }
             }
             verifyDownloadedApk(context, partFile, update)
@@ -176,6 +188,17 @@ object UpdateRepository {
         } catch (e: UpdateDownloadException) {
             partFile.delete()
             throw e
+        } catch (e: java.io.IOException) {
+            partFile.delete()
+            // فشل كتابة محلي غير انقطاع الشبكة، والرسالة لازم تفرّق بينهم.
+            val failure = if (e is java.io.FileNotFoundException ||
+                e.message?.contains("space", ignoreCase = true) == true
+            ) {
+                UpdateDownloadFailure.STORAGE
+            } else {
+                UpdateDownloadFailure.NETWORK
+            }
+            throw UpdateDownloadException(failure, e)
         } catch (e: Exception) {
             partFile.delete()
             throw UpdateDownloadException(UpdateDownloadFailure.NETWORK, e)
@@ -217,7 +240,12 @@ object UpdateRepository {
         }
 
     fun normalizeSha256(value: String): String =
-        value.trim().replace(":", "").replace(" ", "").lowercase()
+        value.trim()
+            .removePrefix("sha256:")
+            .removePrefix("SHA256:")
+            .replace(":", "")
+            .replace(" ", "")
+            .lowercase()
 
     private fun parseManifest(jsonText: String, manifestUrl: String): AppUpdate? {
         val json = JSONObject(jsonText)
@@ -324,11 +352,15 @@ object UpdateRepository {
         val installedInfo = packageInfoForInstalled(packageManager, context.packageName)
             ?: throw UpdateDownloadException(UpdateDownloadFailure.INVALID_APK)
 
-        if (archiveInfo.packageName != context.packageName ||
-            packageVersionCode(archiveInfo) != update.versionCode ||
+        if (archiveInfo.packageName != context.packageName) {
+            throw UpdateDownloadException(UpdateDownloadFailure.INVALID_APK)
+        }
+        if (packageVersionCode(archiveInfo) != update.versionCode ||
             packageVersionCode(archiveInfo) <= currentVersionCode
         ) {
-            throw UpdateDownloadException(UpdateDownloadFailure.INVALID_APK)
+            // أشهر سبب: بيانات التحديث اتنشرت قبل ما ملف النسخة الجديدة
+            // يبقى هو اللي الرابط بيشاور عليه فعلاً.
+            throw UpdateDownloadException(UpdateDownloadFailure.VERSION_MISMATCH)
         }
 
         val archiveSignatures = signatureDigests(archiveInfo)
@@ -338,7 +370,7 @@ object UpdateRepository {
             archiveSignatures.intersect(installedSignatures).isEmpty()
         ) {
             // أندرويد هيرفض التحديث لو التوقيع مختلف، فنوقفه قبل التثبيت برسالة واضحة.
-            throw UpdateDownloadException(UpdateDownloadFailure.INVALID_APK)
+            throw UpdateDownloadException(UpdateDownloadFailure.SIGNATURE_MISMATCH)
         }
     }
 

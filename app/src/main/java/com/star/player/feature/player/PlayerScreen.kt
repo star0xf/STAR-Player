@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.TextureView
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -255,6 +256,11 @@ fun PlayerScreen(
     var zoomOffset by remember { mutableStateOf(Offset.Zero) }
     var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var manualOrientationOverride by remember { mutableStateOf(false) }
+    // قفل مقصود من المستخدم يختلف عن اختفاء الشاشة بسبب النظام:
+    // الأول ينضّف جلسة الميديا، والتاني ما يقتلش تشغيل الخلفية.
+    var closeRequested by remember { mutableStateOf(false) }
+    var pendingSubtitleUri by remember { mutableStateOf<String?>(null) }
+    var pendingSubtitleIndex by remember { mutableIntStateOf(-1) }
 
     val initialItem = queue.getOrNull(startIndex)
     // صفر يعني الأبعاد لسه مش معروفة؛ ما نخمنش 16:9 عشان الاتجاه ما يطلعش غلط.
@@ -300,25 +306,6 @@ fun PlayerScreen(
         feedbackSeq++
     }
 
-    fun openCurrentInOtherPlayer() {
-        val item = currentItem ?: return
-        if (!openInOtherPlayer(context, item, strings.openInOtherPlayer)) {
-            showFeedback(strings.noOtherPlayer)
-        }
-    }
-
-    fun takeScreenshot() {
-        val bitmap = surfaceHolder.textureView?.bitmap
-        if (bitmap == null) {
-            showFeedback(strings.screenshotFailed)
-            return
-        }
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) { saveScreenshot(context, bitmap) }
-            showFeedback(if (saved) strings.screenshotSaved else strings.screenshotFailed)
-        }
-    }
-
     fun startHoldSpeed() {
         val mediaController = controller ?: return
         if (locked || inPip || holdSpeedActive) return
@@ -341,9 +328,76 @@ fun PlayerScreen(
         if (!wasPlayingBeforeHold) controller?.pause()
     }
 
+    fun saveCurrentResume() {
+        val mediaController = controller ?: return
+        val item = queue.getOrNull(mediaController.currentMediaItemIndex) ?: return
+        runCatching {
+            store.saveResume(
+                item.uri,
+                mediaController.currentPosition,
+                mediaController.duration
+            )
+        }
+    }
+
+    /**
+     * قفل الفيديو قصداً والرجوع للمكتبة.
+     * مجرد pause كان بيسيب الفيديو جوه جلسة الميديا، فأندرويد يفضل
+     * عارض Media Output وإشعار التحكم. stop + clearMediaItems بينضفوا
+     * الجلسة، والخدمة نفسها تفضل عايشة عشان الفتح اللي بعده يبقى سريع.
+     */
+    fun closePlayer() {
+        if (closeRequested) return
+        closeRequested = true
+        saveCurrentResume()
+        stopHoldSpeed()
+        controller?.let { mediaController ->
+            surfaceHolder.textureView?.let {
+                mediaController.clearVideoTextureView(it)
+            }
+            mediaController.pause()
+            mediaController.stop()
+            mediaController.clearMediaItems()
+        }
+        PlayerHolder.playerOpen = false
+        PlayerHolder.isPlaying = false
+        PlayerHolder.playWhenReady = false
+        PlayerHolder.hasPlaybackError = false
+        onBack()
+    }
+
+    fun openCurrentInOtherPlayer() {
+        val item = currentItem ?: return
+        // ما نشغّلش صوتين فوق بعض، وما ندخلش PiP وإحنا رايحين لمشغل تاني.
+        saveCurrentResume()
+        stopHoldSpeed()
+        controller?.pause()
+        if (!openInOtherPlayer(context, item, strings.openInOtherPlayer)) {
+            showFeedback(strings.noOtherPlayer)
+        }
+    }
+
+    fun takeScreenshot() {
+        val bitmap = surfaceHolder.textureView?.bitmap
+        if (bitmap == null) {
+            showFeedback(strings.screenshotFailed)
+            return
+        }
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { saveScreenshot(context, bitmap) }
+            showFeedback(if (saved) strings.screenshotSaved else strings.screenshotFailed)
+        }
+    }
+
     fun markWatched(item: VideoItem) {
-        store.addHistory(item)
-        onVideoWatched()
+        // كتابة السجل JSON مش لازم تنافس أول frames على خيط الواجهة،
+        // وفشلها ما ينفعش يظهر كأنه خطأ في خدمة التشغيل.
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.addHistory(item) }
+            }
+            runCatching { onVideoWatched() }
+        }
     }
 
     fun updateVideoDimensions(width: Int, height: Int) {
@@ -375,6 +429,7 @@ fun PlayerScreen(
         isBuffering = mediaController.playbackState == Player.STATE_BUFFERING &&
             mediaController.playWhenReady
         PlayerHolder.isPlaying = mediaController.isPlaying
+        PlayerHolder.playWhenReady = mediaController.playWhenReady
     }
 
     fun applyRequestedOrientation(requested: RequestedOrientation) {
@@ -492,9 +547,7 @@ fun PlayerScreen(
         while (true) {
             val effectiveMs = mediaController.currentPosition -
                 currentSettings.subtitleDelayMs
-            val activeText = externalCues
-                .filter { effectiveMs >= it.startMs && effectiveMs < it.endMs }
-                .joinToString("\n") { it.text }
+            val activeText = activeCueText(externalCues, effectiveMs)
             if (activeText != lastText) {
                 lastText = activeText
                 surfaceHolder.subtitleView?.setCues(
@@ -505,7 +558,17 @@ fun PlayerScreen(
                     }
                 )
             }
-            delay(50)
+            delay(if (mediaController.isPlaying) 100 else 250)
+        }
+    }
+
+    // تغيير تأخير الترجمة يلغي أي جمل داخلية متخزنة بالتأخير القديم.
+    LaunchedEffect(settings.subtitleDelayMs) {
+        cueBuffer.clear()
+        if (settings.subtitleDelayMs <= 0 && externalCues.isEmpty()) {
+            surfaceHolder.subtitleView?.setCues(
+                controller?.currentCues?.cues ?: emptyList()
+            )
         }
     }
 
@@ -533,20 +596,24 @@ fun PlayerScreen(
     // أو أبعاد من غير مراعاة الدوران. ExoPlayer كمان هيأكدها عند بدء العرض.
     LaunchedEffect(currentItem?.uri) {
         val item = currentItem ?: return@LaunchedEffect
-        val isRemote = item.uri.startsWith("http://") || item.uri.startsWith("https://")
-        if (isRemote && item.displayWidth > 0 && item.displayHeight > 0) {
+        if (item.displayWidth > 0 && item.displayHeight > 0) {
+            // أبعاد معروفة: ما نفتحش الملف تاني وننافس بدء التشغيل.
             updateVideoDimensions(item.displayWidth, item.displayHeight)
             return@LaunchedEffect
         }
+        val isRemote = item.uri.startsWith("http://") || item.uri.startsWith("https://")
+        if (isRemote) {
+            // قراءة أبعاد رابط شبكي ممكن تعلّق؛ حجم الفيديو من المشغل يكفي.
+            return@LaunchedEffect
+        }
+        // أبعاد مش معروفة: ندي التشغيل فرصة يبدأ الأول، وبعدين نقرأها.
+        delay(600)
+        if (videoWidth > 0 && videoHeight > 0) return@LaunchedEffect
         val dimensions = withContext(Dispatchers.IO) {
             LibraryRepository.videoDimensions(context, item.uri)
         }
-        if (currentItem?.uri == item.uri) {
-            if (dimensions != null) {
-                updateVideoDimensions(dimensions.first, dimensions.second)
-            } else if (item.displayWidth > 0 && item.displayHeight > 0) {
-                updateVideoDimensions(item.displayWidth, item.displayHeight)
-            }
+        if (currentItem?.uri == item.uri && dimensions != null) {
+            updateVideoDimensions(dimensions.first, dimensions.second)
         }
     }
 
@@ -583,14 +650,23 @@ fun PlayerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // زرار رجوع النظام يقفل بنفس مسار زرار الرجوع اللي في الشاشة،
+    // عشان جلسة الميديا تتنضف في الحالتين.
+    BackHandler(enabled = !inPip) { closePlayer() }
+
     DisposableEffect(Unit) {
         PlayerHolder.playerOpen = true
         PlayerHolder.onPipModeChanged = { pip -> inPip = pip }
         onDispose {
             stopHoldSpeed()
-            if (!currentSettings.backgroundPlayback) currentController?.pause()
-            PlayerHolder.playerOpen = false
-            PlayerHolder.isPlaying = false
+            if (!closeRequested && !currentSettings.backgroundPlayback) {
+                currentController?.pause()
+            }
+            if (closeRequested || !currentSettings.backgroundPlayback) {
+                PlayerHolder.playerOpen = false
+                PlayerHolder.isPlaying = false
+                PlayerHolder.playWhenReady = false
+            }
             PlayerHolder.onPipModeChanged = null
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
@@ -614,20 +690,29 @@ fun PlayerScreen(
      * يقرأ أول بايتات من الملف نفسه. كده ملف من غير امتداد يتعرف، ورسالة
      * الخطأ تقدر تقول الصيغة بالاسم لو مش مدعومة.
      */
-    fun detectFormat(item: VideoItem): DetectedFormat {
+    /**
+     * fullDetect=false يعني من غير أي قراءة ملفات: MIME معروف أو امتداد بس.
+     * ده اللي بيتبني بيه باقي قائمة التشغيل، عشان فتح فيديو من مكتبة
+     * كبيرة ما يفحصش كل ملفاتها على خيط الواجهة قبل ما يشتغل.
+     * الفحص الكامل للفيديو الحالي بس، أو عند ظهور خطأ صيغة.
+     */
+    fun detectFormat(item: VideoItem, fullDetect: Boolean = true): DetectedFormat {
         detectedFormats[item.uri]?.let { return it }
         val uri = Uri.parse(item.uri)
-        val resolverMime = if (uri.scheme == "content" || uri.scheme == "file") {
-            runCatching { context.contentResolver.getType(uri) }.getOrNull()
-        } else {
-            null
-        }
         var mimeType = normalizeMimeType(item.mimeType)
-            ?: normalizeMimeType(resolverMime)
             ?: mimeTypeForName(item.title)
             ?: mimeTypeForName(item.uri)
+        if (mimeType == null && fullDetect &&
+            (uri.scheme == "content" || uri.scheme == "file")
+        ) {
+            mimeType = normalizeMimeType(
+                runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            )
+        }
         var label = formatLabelForMime(mimeType)
-        if (mimeType == null && (uri.scheme == "content" || uri.scheme == "file")) {
+        if (mimeType == null && fullDetect &&
+            (uri.scheme == "content" || uri.scheme == "file")
+        ) {
             val header = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { stream ->
                     val buffer = ByteArray(1024)
@@ -641,17 +726,20 @@ fun PlayerScreen(
             }
         }
         val detected = DetectedFormat(mimeType, label)
-        detectedFormats[item.uri] = detected
+        // نتيجة خفيفة مجهولة ما تتخزنش، عشان الفحص الكامل يقدر يشتغل بعدين.
+        if (fullDetect || mimeType != null) {
+            detectedFormats[item.uri] = detected
+        }
         return detected
     }
 
-    fun buildMediaItem(item: VideoItem): MediaItem {
+    fun buildMediaItem(item: VideoItem, fullDetect: Boolean = false): MediaItem {
         val builder = MediaItem.Builder()
             .setUri(item.uri)
             .setMediaId(item.uri)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).build())
         // تمرير الصيغة المعروفة للمشغل مهم خصوصاً لروابط HLS/DASH من غير امتداد.
-        detectFormat(item).mimeType?.let { builder.setMimeType(it) }
+        detectFormat(item, fullDetect).mimeType?.let { builder.setMimeType(it) }
         subtitleUris[item.uri]?.let { (subtitleUri, mime) ->
             builder.setSubtitleConfigurations(
                 listOf(
@@ -684,41 +772,70 @@ fun PlayerScreen(
                 surfaceHolder.textureView?.let { mediaController.setVideoTextureView(it) }
                 surfaceHolder.subtitleView?.setCues(mediaController.currentCues.cues)
 
-                val target = queue.getOrNull(startIndex)
+                if (queue.isEmpty()) {
+                    errorMsg = strings.serviceError
+                    return@addListener
+                }
+                // Index بره الحدود ما يوقعش المشغل ولا يظهر كخطأ خدمة غامض.
+                val safeStartIndex = startIndex.coerceIn(0, queue.lastIndex)
+                currentIndex = safeStartIndex
+                val target = queue[safeStartIndex]
                 val existingQueueIds = List(mediaController.mediaItemCount) { index ->
                     mediaController.getMediaItemAt(index).mediaId
                 }
-                val alreadyLoaded = target != null &&
-                    existingQueueIds == queue.map { it.uri } &&
-                    mediaController.currentMediaItemIndex == startIndex
-                if (queue.isNotEmpty()) {
-                    val resume = target?.let { store.resumePosition(it.uri) } ?: 0L
-                    if (!alreadyLoaded) {
-                        mediaController.setMediaItems(
-                            queue.map { buildMediaItem(it) },
-                            startIndex,
-                            resume
-                        )
-                        mediaController.playbackParameters = PlaybackParameters(
-                            if (holdSpeedActive) settings.holdSpeedMultiplier else speed
-                        )
-                        mediaController.prepare()
-                    } else {
-                        // نفس الفيديو كان محمل قبل الخروج: نرجع لنقطة الوقوف
-                        // ونشغل فوراً بدل ما نسيبه واقف وعلامة التحميل ظاهرة.
-                        if (mediaController.playbackState == Player.STATE_IDLE) {
-                            mediaController.prepare()
-                        }
-                        val shouldSeekToResume = resume > 5_000 &&
-                            kotlin.math.abs(mediaController.currentPosition - resume) > 3_000
-                        if (shouldSeekToResume) {
-                            mediaController.seekTo(startIndex, resume)
-                        }
+                val sameQueue = existingQueueIds == queue.map { it.uri }
+                val storedResume = store.resumePosition(target.uri).coerceAtLeast(0L)
+                // مكان استكمال بعد نهاية الملف الحالي (اتبدل أو اتقص) يبدأ من الأول.
+                val resume = if (target.durationMs > 0 &&
+                    storedResume > target.durationMs - 10_000L
+                ) {
+                    store.clearResume(target.uri)
+                    0L
+                } else {
+                    storedResume
+                }
+                errorMsg = null
+                PlayerHolder.hasPlaybackError = false
+                if (!sameQueue) {
+                    // فحص كامل للفيديو اللي هيتفتح بس؛ باقي القائمة خفيفة
+                    // من غير فتح ملفات، فزمن الفتح ما يكبرش مع حجم المكتبة.
+                    mediaController.setMediaItems(
+                        queue.mapIndexed { index, item ->
+                            buildMediaItem(item, fullDetect = index == safeStartIndex)
+                        },
+                        safeStartIndex,
+                        resume
+                    )
+                    mediaController.playbackParameters = PlaybackParameters(
+                        if (holdSpeedActive) settings.holdSpeedMultiplier else speed
+                    )
+                    mediaController.prepare()
+                } else {
+                    // نفس القائمة محملة أصلاً: seek بس عند الحاجة، من غير
+                    // إعادة بناء العناصر أو prepare من الأول.
+                    val ended = mediaController.playbackState == Player.STATE_ENDED
+                    val idle = mediaController.playbackState == Player.STATE_IDLE
+                    val playingThis = mediaController.currentMediaItemIndex ==
+                        safeStartIndex && mediaController.playWhenReady && !ended
+                    val shouldSeek = when {
+                        ended -> true
+                        mediaController.currentMediaItemIndex != safeStartIndex -> true
+                        playingThis -> false
+                        else -> kotlin.math.abs(
+                            mediaController.currentPosition - resume
+                        ) > 3_000L
                     }
-                    mediaController.play()
-                    if (resume > 5_000) {
-                        showFeedback(strings.resumedFrom.format(formatDuration(resume)))
+                    if (shouldSeek) {
+                        mediaController.seekTo(safeStartIndex, resume)
                     }
+                    if (idle || ended) mediaController.prepare()
+                    mediaController.playbackParameters = PlaybackParameters(
+                        if (holdSpeedActive) settings.holdSpeedMultiplier else speed
+                    )
+                }
+                mediaController.play()
+                if (resume > 5_000) {
+                    showFeedback(strings.resumedFrom.format(formatDuration(resume)))
                 }
                 syncVideoSize(mediaController.videoSize)
                 syncPlaybackState(mediaController)
@@ -731,15 +848,21 @@ fun PlayerScreen(
         onDispose {
             disposed = true
             controller?.let { mediaController ->
-                val item = queue.getOrNull(mediaController.currentMediaItemIndex)
-                if (item != null) {
-                    store.saveResume(
-                        item.uri,
-                        mediaController.currentPosition,
-                        mediaController.duration
-                    )
+                if (!closeRequested) {
+                    // اختفاء الشاشة من غير قفل مقصود: احفظ المكان، واوقف
+                    // بس لو الخلفية مقفولة. لو شغالة، التشغيل يكمل.
+                    val item = queue.getOrNull(mediaController.currentMediaItemIndex)
+                    if (item != null && mediaController.mediaItemCount > 0) {
+                        store.saveResume(
+                            item.uri,
+                            mediaController.currentPosition,
+                            mediaController.duration
+                        )
+                    }
+                    if (!currentSettings.backgroundPlayback) {
+                        mediaController.pause()
+                    }
                 }
-                mediaController.pause()
                 surfaceHolder.textureView?.let { mediaController.clearVideoTextureView(it) }
             }
             future?.let { MediaController.releaseFuture(it) }
@@ -755,6 +878,7 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 syncPlaybackState(mediaController)
+                if (!playing && !closeRequested) saveCurrentResume()
             }
 
             override fun onPlayWhenReadyChanged(
@@ -766,9 +890,15 @@ fun PlayerScreen(
 
             override fun onPlaybackStateChanged(state: Int) {
                 syncPlaybackState(mediaController)
+                if (state == Player.STATE_READY) {
+                    errorMsg = null
+                    PlayerHolder.hasPlaybackError = false
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                errorMsg = null
+                PlayerHolder.hasPlaybackError = false
                 currentIndex = mediaController.currentMediaItemIndex
                 manualOrientationOverride = false
                 abA = null
@@ -780,14 +910,19 @@ fun PlayerScreen(
                     } else {
                         videoWidth = 0
                         videoHeight = 0
+                        // ما نستخدمش نسبة أبعاد الفيديو اللي قبله في PiP.
+                        PlayerHolder.videoWidth = 16
+                        PlayerHolder.videoHeight = 9
                     }
                     markWatched(item)
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                PlayerHolder.hasPlaybackError = true
                 val item = queue.getOrNull(mediaController.currentMediaItemIndex)
-                val detected = item?.let { detectFormat(it) }
+                // عند الخطأ بس نعمل الفحص الكامل عشان الرسالة تبقى دقيقة.
+                val detected = item?.let { detectFormat(it, fullDetect = true) }
                 errorMsg = when (playbackErrorKind(error.errorCode)) {
                     PlaybackErrorKind.UNSUPPORTED_CONTAINER -> when {
                         detected?.isKnownUnsupported() == true ->
@@ -845,7 +980,7 @@ fun PlayerScreen(
         mediaController.addListener(listener)
         syncVideoSize(mediaController.videoSize)
         syncPlaybackState(mediaController)
-        var tick = 0
+        var lastResumeSaveAt = System.currentTimeMillis()
         try {
             while (true) {
                 if (scrubbing == null) {
@@ -882,17 +1017,16 @@ fun PlayerScreen(
                     showFeedback(strings.sleepStopped)
                 }
 
-                tick++
-                if (tick % 8 == 0) {
-                    queue.getOrNull(mediaController.currentMediaItemIndex)?.let {
-                        store.saveResume(
-                            it.uri,
-                            mediaController.currentPosition,
-                            mediaController.duration
-                        )
-                    }
+                val now = System.currentTimeMillis()
+                if (mediaController.isPlaying && now - lastResumeSaveAt >= 5_000L) {
+                    lastResumeSaveAt = now
+                    saveCurrentResume()
                 }
-                delay(250)
+                // تحديث سريع بس لما الواجهة محتاجاه فعلاً؛ غير كده ثانية
+                // كفاية وبتوفر بطارية ومعالج أثناء المشاهدة الطويلة.
+                val needsFastTick = controlsVisible || scrubbing != null ||
+                    abA != null || sleepEndAt > 0L
+                delay(if (needsFastTick) 250 else 1_000)
             }
         } finally {
             mediaController.removeListener(listener)
@@ -904,8 +1038,16 @@ fun PlayerScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         val mediaController = controller
-        val item = currentItem
-        if (uri != null && mediaController != null && item != null) {
+        // الترجمة تتربط بالفيديو اللي كان مفتوح لحظة فتح المنتقي،
+        // مش بأي فيديو وصل له التشغيل وانت بتختار الملف.
+        val item = queue.firstOrNull { it.uri == pendingSubtitleUri }
+        val targetIndex = pendingSubtitleIndex
+        pendingSubtitleUri = null
+        pendingSubtitleIndex = -1
+        if (uri != null && mediaController != null && item != null &&
+            targetIndex in 0 until mediaController.mediaItemCount &&
+            mediaController.getMediaItemAt(targetIndex).mediaId == item.uri
+        ) {
             try {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
@@ -921,12 +1063,20 @@ fun PlayerScreen(
                 else -> MimeTypes.APPLICATION_SUBRIP
             }
             subtitleUris[item.uri] = uri.toString() to mime
-            val index = mediaController.currentMediaItemIndex
-            val position = mediaController.currentPosition
-            mediaController.replaceMediaItem(index, buildMediaItem(item))
-            mediaController.seekTo(index, position)
-            mediaController.prepare()
-            mediaController.play()
+            val wasCurrent = mediaController.currentMediaItemIndex == targetIndex
+            val position = if (wasCurrent) mediaController.currentPosition else 0L
+            val wasPlayWhenReady = mediaController.playWhenReady
+            val trackParameters = mediaController.trackSelectionParameters
+            mediaController.replaceMediaItem(targetIndex, buildMediaItem(item))
+            if (wasCurrent) {
+                mediaController.seekTo(targetIndex, position)
+                mediaController.prepare()
+                // ما نشغّلش غصب لو المستخدم كان موقف الفيديو قصداً.
+                if (wasPlayWhenReady) mediaController.play() else mediaController.pause()
+            }
+            runCatching {
+                mediaController.trackSelectionParameters = trackParameters
+            }
             showFeedback(
                 strings.subtitleLoaded.format(LibraryRepository.displayName(context, uri))
             )
@@ -934,6 +1084,8 @@ fun PlayerScreen(
     }
 
     launchSubtitlePicker = {
+        pendingSubtitleUri = currentItem?.uri
+        pendingSubtitleIndex = controller?.currentMediaItemIndex ?: currentIndex
         try {
             subtitlePicker.launch(arrayOf("*/*"))
         } catch (e: Exception) {
@@ -1275,8 +1427,8 @@ fun PlayerScreen(
             AnimatedVisibility(
                 visible = holdSpeedActive && !inPip,
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 76.dp),
+                    .align(Alignment.TopStart)
+                    .padding(start = 12.dp, top = 12.dp),
                 enter = fadeIn(tween(durationMillis = 160)) +
                     slideInVertically(tween(durationMillis = 200)) { -it / 2 } +
                     scaleIn(tween(durationMillis = 200), initialScale = 0.92f),
@@ -1288,20 +1440,21 @@ fun PlayerScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color.Black.copy(alpha = 0.72f))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         Icons.Filled.Speed,
                         contentDescription = strings.holdSpeedActive,
-                        tint = StarGold
+                        tint = StarGold,
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        "${strings.holdSpeedActive} " +
-                            formatSpeedMultiplier(settings.holdSpeedMultiplier),
+                        formatSpeedMultiplier(settings.holdSpeedMultiplier),
                         color = Color.White,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp
                     )
                 }
             }
@@ -1310,7 +1463,7 @@ fun PlayerScreen(
                 visible = volumeOverlayVisible && !inPip,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = if (holdSpeedActive) 132.dp else 76.dp),
+                    .padding(top = 76.dp),
                 enter = fadeIn(tween(durationMillis = 160)) +
                     slideInVertically(tween(durationMillis = 200)) { -it / 2 },
                 exit = fadeOut(tween(durationMillis = 140)) +
@@ -1423,7 +1576,7 @@ fun PlayerScreen(
                             .padding(horizontal = 8.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onBack) {
+                        IconButton(onClick = { closePlayer() }) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = strings.back,
@@ -1980,8 +2133,16 @@ fun PlayerScreen(
                         showMenu = false
                     }
                     MenuRow(Icons.Filled.Repeat, strings.setPointB) {
-                        abB = controller?.currentPosition
-                        showFeedback(strings.abWillRepeat)
+                        val pointB = controller?.currentPosition
+                        val pointA = abA
+                        if (pointB != null && pointA != null &&
+                            pointB <= pointA + 1_000L
+                        ) {
+                            showFeedback(strings.abInvalid)
+                        } else {
+                            abB = pointB
+                            showFeedback(strings.abWillRepeat)
+                        }
                         showMenu = false
                     }
                     MenuRow(Icons.Filled.Close, strings.cancelAb) {
@@ -2364,8 +2525,19 @@ fun PlayerScreen(
             confirmButton = {
                 TextButton(onClick = {
                     errorMsg = null
-                    controller?.prepare()
-                    controller?.play()
+                    PlayerHolder.hasPlaybackError = false
+                    controller?.let { mediaController ->
+                        if (mediaController.mediaItemCount > 0) {
+                            if (mediaController.playbackState == Player.STATE_ENDED) {
+                                mediaController.seekTo(
+                                    mediaController.currentMediaItemIndex,
+                                    0L
+                                )
+                            }
+                            mediaController.prepare()
+                            mediaController.play()
+                        }
+                    }
                 }) {
                     Text(strings.retry)
                 }
@@ -2373,7 +2545,7 @@ fun PlayerScreen(
             dismissButton = {
                 TextButton(onClick = {
                     errorMsg = null
-                    onBack()
+                    closePlayer()
                 }) {
                     Text(strings.back)
                 }

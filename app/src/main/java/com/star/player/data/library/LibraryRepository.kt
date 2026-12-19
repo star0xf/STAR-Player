@@ -219,7 +219,33 @@ object Thumbnails {
         return (maxMemoryKb / 8).coerceAtLeast(4 * 1024) * 1024
     }
 
+    // فشل الصورة المصغرة بيتخزن مؤقتاً، وإلا كل ظهور للصف يعيد المحاولة
+    // وينافس فتح الفيديو على التخزين والمعالج.
+    private val failedAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private const val FAILURE_CACHE_MS = 60_000L
+
     fun load(resolver: ContentResolver, uriString: String): Bitmap? {
+        cache.get(uriString)?.let { return it }
+        if (uriString.startsWith("http://") || uriString.startsWith("https://")) {
+            return null
+        }
+        val failedAt = failedAtMs[uriString]
+        if (failedAt != null &&
+            System.currentTimeMillis() - failedAt < FAILURE_CACHE_MS
+        ) {
+            return null
+        }
+        // نفس الصورة ما تتحمّلش مرتين بالتوازي من صفين أو تبويبين.
+        if (!inFlight.add(uriString)) return null
+        try {
+            return loadUncached(resolver, uriString)
+        } finally {
+            inFlight.remove(uriString)
+        }
+    }
+
+    private fun loadUncached(resolver: ContentResolver, uriString: String): Bitmap? {
         cache.get(uriString)?.let { return it }
         val uri = Uri.parse(uriString)
         val bitmap: Bitmap? = try {
@@ -237,7 +263,12 @@ object Thumbnails {
         } catch (e: Exception) {
             null
         }
-        if (bitmap != null) cache.put(uriString, bitmap)
+        if (bitmap != null) {
+            cache.put(uriString, bitmap)
+            failedAtMs.remove(uriString)
+        } else {
+            failedAtMs[uriString] = System.currentTimeMillis()
+        }
         return bitmap
     }
 }

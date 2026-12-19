@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settingsStore = remember { SettingsStore(this) }
             var settings by remember { mutableStateOf(settingsStore.load()) }
+            PlayerHolder.backgroundPlayback = settings.backgroundPlayback
 
             StarTheme(settings) {
                 CompositionLocalProvider(
@@ -60,6 +61,10 @@ class MainActivity : ComponentActivity() {
                             onSettingsChanged = { updated ->
                                 val normalized = updated.normalized()
                                 settings = normalized
+                                // الخدمة لازم تعرف الإعداد الجديد فوراً حتى لو
+                                // شاشة المشغل مش مفتوحة دلوقتي.
+                                PlayerHolder.backgroundPlayback =
+                                    normalized.backgroundPlayback
                                 settingsStore.save(normalized)
                             }
                         )
@@ -96,7 +101,9 @@ class MainActivity : ComponentActivity() {
     /** عند الخروج من التطبيق أثناء التشغيل: ادخل PiP بدل ما تقفل. */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (PlayerHolder.backgroundPlayback && PlayerHolder.playerOpen && PlayerHolder.isPlaying) {
+        if (PlayerHolder.backgroundPlayback && PlayerHolder.playerOpen &&
+            PlayerHolder.playWhenReady && !PlayerHolder.hasPlaybackError
+        ) {
             enterPip()
         }
     }
@@ -107,7 +114,12 @@ class MainActivity : ComponentActivity() {
         val width = PlayerHolder.videoWidth.coerceAtLeast(1)
         val height = PlayerHolder.videoHeight.coerceAtLeast(1)
         // أندرويد بيقبل نسب بين 1:2.39 و 2.39:1 بس.
-        val ratio = (width.toFloat() / height.toFloat()).coerceIn(0.42f, 2.39f)
+        val rawRatio = width.toFloat() / height.toFloat()
+        val ratio = if (rawRatio.isFinite() && rawRatio > 0f) {
+            rawRatio.coerceIn(0.42f, 2.39f)
+        } else {
+            16f / 9f
+        }
         val params = PictureInPictureParams.Builder()
             .setAspectRatio(Rational((ratio * 100).toInt(), 100))
             .build()

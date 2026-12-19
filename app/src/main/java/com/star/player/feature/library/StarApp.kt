@@ -44,7 +44,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -778,7 +780,21 @@ fun StarApp(
     var showInstallPermissionDialog by remember { mutableStateOf(false) }
     var showUpdateReadyDialog by remember { mutableStateOf(false) }
 
+    fun updateFailureMessage(failure: UpdateDownloadFailure): String = when (failure) {
+        UpdateDownloadFailure.NETWORK -> strings.updateNetworkFailed
+        UpdateDownloadFailure.SHA_MISMATCH -> strings.updateShaMismatch
+        UpdateDownloadFailure.VERSION_MISMATCH -> strings.updateVersionMismatch
+        UpdateDownloadFailure.SIGNATURE_MISMATCH -> strings.updateSignatureMismatch
+        UpdateDownloadFailure.STORAGE -> strings.updateStorageFailed
+        else -> strings.updateDownloadFailed
+    }
+
     fun launchUpdateInstaller(file: File) {
+        if (!file.exists() || file.length() <= 0L) {
+            downloadedUpdateFile = null
+            updateMessage = strings.updateStorageFailed
+            return
+        }
         try {
             activity.startActivity(UpdateRepository.installerIntent(context, file))
         } catch (e: Exception) {
@@ -831,7 +847,7 @@ fun StarApp(
             } catch (e: UpdateDownloadException) {
                 downloadingUpdate = false
                 if (e.failure != UpdateDownloadFailure.CANCELLED) {
-                    updateMessage = strings.updateDownloadFailed
+                    updateMessage = updateFailureMessage(e.failure)
                 }
             } catch (e: Exception) {
                 downloadingUpdate = false
@@ -984,10 +1000,12 @@ fun StarApp(
      */
     @Composable
     fun VideoListOrGrid(
-        items: List<VideoItem>,
+        rawItems: List<VideoItem>,
         modifier: Modifier = Modifier,
         onRemove: ((VideoItem) -> Unit)? = null
     ) {
+        // تكرار URI في بيانات قديمة كان ممكن يوقع Lazy بمفاتيح مكررة.
+        val items = remember(rawItems) { rawItems.distinctBy { it.uri } }
         if (settings.libraryGridView) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 150.dp),
@@ -996,7 +1014,11 @@ fun StarApp(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(items, key = { it.uri }, contentType = { "video" }) { item ->
+                gridItemsIndexed(
+                    items,
+                    key = { _, item -> item.uri },
+                    contentType = { _, _ -> "video" }
+                ) { index, item ->
                     VideoGridItem(
                         item = item,
                         isFavorite = item.uri in favoriteUris,
@@ -1004,7 +1026,7 @@ fun StarApp(
                         resumeMs = resumePositions[item.uri] ?: 0L,
                         strings = strings,
                         onClick = {
-                            handleVideoClick(item, items.toList(), items.indexOf(item))
+                            handleVideoClick(item, items, index)
                         },
                         selectionMode = selectedUris.isNotEmpty(),
                         selected = item.uri in selectedUris,
@@ -1019,7 +1041,11 @@ fun StarApp(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(items, key = { it.uri }, contentType = { "video" }) { item ->
+                itemsIndexed(
+                    items,
+                    key = { _, item -> item.uri },
+                    contentType = { _, _ -> "video" }
+                ) { index, item ->
                     VideoRow(
                         item = item,
                         isFavorite = item.uri in favoriteUris,
@@ -1027,7 +1053,7 @@ fun StarApp(
                         resumeMs = resumePositions[item.uri] ?: 0L,
                         strings = strings,
                         onClick = {
-                            handleVideoClick(item, items.toList(), items.indexOf(item))
+                            handleVideoClick(item, items, index)
                         },
                         onToggleFavorite = { toggleFavorite(item) },
                         onAddToPlaylist = { addToPlaylistFor = item },

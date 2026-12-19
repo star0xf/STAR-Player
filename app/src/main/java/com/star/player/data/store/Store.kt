@@ -27,11 +27,16 @@ class Store(context: Context) {
         }.toMap()
 
     fun saveResume(uri: String, positionMs: Long, durationMs: Long) {
+        if (uri.isBlank()) return
         val editor = prefs.edit()
-        if (durationMs > 0 && positionMs > durationMs - RESUME_END_MARGIN_MS) {
-            editor.remove(resumeKey(uri))
-        } else if (positionMs > RESUME_MIN_POSITION_MS) {
-            editor.putLong(resumeKey(uri), positionMs)
+        when {
+            // الوقوف قرب النهاية أو الرجوع لأول الفيديو يمسح المكان القديم،
+            // وإلا الفتحة الجاية ترجع لمكان المستخدم سابه قصداً.
+            durationMs > 0 && positionMs > durationMs - RESUME_END_MARGIN_MS ->
+                editor.remove(resumeKey(uri))
+            positionMs > RESUME_MIN_POSITION_MS ->
+                editor.putLong(resumeKey(uri), positionMs)
+            else -> editor.remove(resumeKey(uri))
         }
         editor.apply()
     }
@@ -43,13 +48,15 @@ class Store(context: Context) {
         val raw = prefs.getString(bookmarksKey(uri), null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            List(arr.length()) { index ->
-                val obj = arr.getJSONObject(index)
-                Bookmark(
-                    positionMs = obj.optLong(KEY_BOOKMARK_POSITION),
-                    label = obj.optString(KEY_BOOKMARK_LABEL)
-                )
-            }.sortedBy { it.positionMs }
+            List(arr.length()) { index -> arr.optJSONObject(index) }
+                .filterNotNull()
+                .map { obj ->
+                    Bookmark(
+                        positionMs = obj.optLong(KEY_BOOKMARK_POSITION).coerceAtLeast(0L),
+                        label = obj.optString(KEY_BOOKMARK_LABEL)
+                    )
+                }
+                .sortedBy { it.positionMs }
         } catch (e: Exception) {
             emptyList()
         }
@@ -162,7 +169,10 @@ class Store(context: Context) {
         val raw = prefs.getString(KEY_PLAYLISTS, null) ?: return mutableListOf()
         return try {
             val arr = JSONArray(raw)
-            MutableList(arr.length()) { Playlist.fromJson(arr.getJSONObject(it)) }
+            // عنصر واحد بايظ ما يضيّعش كل القوائم.
+            MutableList(arr.length()) { index -> arr.optJSONObject(index) }
+                .filterNotNull()
+                .mapTo(mutableListOf()) { Playlist.fromJson(it) }
         } catch (e: Exception) {
             mutableListOf()
         }
@@ -287,7 +297,11 @@ class Store(context: Context) {
         val raw = prefs.getString(key, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            List(arr.length()) { VideoItem.fromJson(arr.getJSONObject(it)) }
+            List(arr.length()) { index -> arr.optJSONObject(index) }
+                .filterNotNull()
+                .map { VideoItem.fromJson(it) }
+                .filter { it.uri.isNotBlank() }
+                .distinctBy { it.uri }
         } catch (e: Exception) {
             emptyList()
         }

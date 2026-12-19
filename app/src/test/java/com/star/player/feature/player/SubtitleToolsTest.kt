@@ -41,6 +41,20 @@ class SubtitleToolsTest {
     }
 
     @Test
+    fun activeCueTextFindsCurrentAndOverlappingCues() {
+        val cues = listOf(
+            ParsedCue(0, 2_000, "أ"),
+            ParsedCue(1_500, 3_000, "ب"),
+            ParsedCue(4_000, 5_000, "ج")
+        )
+        assertEquals("", activeCueText(cues, -1))
+        assertEquals("أ", activeCueText(cues, 1_000))
+        assertEquals("أ\nب", activeCueText(cues, 1_700))
+        assertEquals("", activeCueText(cues, 3_500))
+        assertEquals("ج", activeCueText(cues, 4_500))
+    }
+
+    @Test
     fun parsesAssDialogueAndStripsTags() {
         val cues = parseAss(
             """

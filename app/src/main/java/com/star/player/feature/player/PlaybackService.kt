@@ -52,12 +52,27 @@ class PlaybackService : MediaSessionService() {
         // تشغيل من الإشعار أو السماعة تقف فوراً.
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                PlayerHolder.isPlaying = isPlaying
+                PlayerHolder.playWhenReady = player.playWhenReady
                 if (isPlaying &&
                     !PlayerHolder.backgroundPlayback &&
                     !PlayerHolder.appInForeground
                 ) {
                     player.pause()
                 }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                PlayerHolder.playWhenReady = playWhenReady
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                PlayerHolder.playWhenReady = player.playWhenReady
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                PlayerHolder.hasPlaybackError = true
+                PlayerHolder.isPlaying = false
             }
         })
 
@@ -78,7 +93,20 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+        val shouldKeepPlaying = player != null &&
+            PlayerHolder.backgroundPlayback &&
+            player.playWhenReady &&
+            player.mediaItemCount > 0 &&
+            player.playbackState != Player.STATE_ENDED &&
+            player.playbackState != Player.STATE_IDLE
+        if (!shouldKeepPlaying) {
+            // إزالة التطبيق من الشاشات الأخيرة وإحنا مش بنشغّل في الخلفية
+            // لازم تنضّف الجلسة، وإلا إشعار الميديا يفضل يتيم.
+            player?.pause()
+            player?.stop()
+            player?.clearMediaItems()
+            PlayerHolder.isPlaying = false
+            PlayerHolder.playWhenReady = false
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)
@@ -101,6 +129,8 @@ object PlayerHolder {
     @Volatile var backgroundPlayback: Boolean = true
     @Volatile var appInForeground: Boolean = true
     @Volatile var isPlaying: Boolean = false
+    @Volatile var playWhenReady: Boolean = false
+    @Volatile var hasPlaybackError: Boolean = false
     @Volatile var videoWidth: Int = 16
     @Volatile var videoHeight: Int = 9
     var onPipModeChanged: ((Boolean) -> Unit)? = null

@@ -109,6 +109,10 @@ fun normalizeMoveDestination(rawPath: String): String = normalizeFolderPath(rawP
  * من غير خروج لمجلد أب أو رموز لا يقبلها نظام الملفات.
  */
 fun isValidMoveDestination(rawPath: String): Boolean {
+    // التطبيع بيشيل مقاطع .. من المسار، فالرفض لازم يبص على النص الأصلي
+    // قبل ما تختفي، وإلا مسار خروج لمجلد أب يعدي كأنه مسار عادي.
+    val rawSegments = rawPath.replace('\\', '/').split('/')
+    if (rawSegments.any { it.trim() == ".." }) return false
     val path = normalizeMoveDestination(rawPath)
     if (path.isBlank() || path.length > 240) return false
     val segments = path.split('/')

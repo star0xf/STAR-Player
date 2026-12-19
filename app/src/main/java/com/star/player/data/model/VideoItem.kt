@@ -76,8 +76,15 @@ data class Playlist(
         fun fromJson(o: JSONObject): Playlist {
             val arr = o.optJSONArray("items") ?: JSONArray()
             val list = mutableListOf<VideoItem>()
-            for (i in 0 until arr.length()) list.add(VideoItem.fromJson(arr.getJSONObject(i)))
-            return Playlist(o.optString("name", "Playlist"), list)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val item = VideoItem.fromJson(obj)
+                if (item.uri.isNotBlank()) list.add(item)
+            }
+            return Playlist(
+                o.optString("name", "Playlist").ifBlank { "Playlist" },
+                list.distinctBy { it.uri }.toMutableList()
+            )
         }
     }
 }
@@ -106,7 +113,7 @@ fun normalizeFolderPath(rawPath: String): String {
         .removePrefix("./")
         .trim('/')
         .split('/')
-        .filter { it.isNotBlank() && it != "." }
+        .filter { it.isNotBlank() && it != "." && it != ".." }
         .joinToString("/")
 }
 

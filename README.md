@@ -3,7 +3,7 @@
 مشغّل فيديو أندرويد مبني بـ **Kotlin + Jetpack Compose + Media3 ExoPlayer**،
 بواجهة عربي مصري عامي أو إنجليزية.
 
-> النسخة الحالية في الكود هي **1.6** (`versionCode = 8`). التعديلات دي اتعملت على الكود المصدري فقط،
+> النسخة الحالية في الكود هي **1.6.1** (`versionCode = 9`). التعديلات دي اتعملت على الكود المصدري فقط،
 > ولم يتم إنتاج APK أو AAB جديد منها في خطوة التطوير دي.
 
 ## المميزات
@@ -137,11 +137,11 @@ app/src/test/java/com/star/player/   # اختبارات منطق الجديد و
 | الحاجة | النسخة |
 |---|---|
 | Kotlin | 2.0.20 |
-| Android Gradle Plugin | 8.5.2 |
+| Android Gradle Plugin | 8.7.3 |
 | Gradle | 8.9 |
 | Jetpack Compose BOM | 2024.09.02 |
-| Media3 (ExoPlayer) | 1.4.1 |
-| compileSdk / targetSdk | 34 |
+| Media3 (ExoPlayer) | 1.5.0 |
+| compileSdk / targetSdk | 35 / 34 |
 | minSdk | 26 (أندرويد 8.0) |
 
 ## خطوط مدمجة
@@ -156,11 +156,14 @@ app/src/test/java/com/star/player/   # اختبارات منطق الجديد و
 
 `https://raw.githubusercontent.com/star0xf/STAR-Player/refs/heads/main/update.json`
 
-وملف `update.json` الحالي في جذر المشروع بيوصف إصدار **1.4** المنشور
-(`versionCode = 5`) ورابط APK في GitHub Releases. الكود الحالي بقى **1.6**
-(`versionCode = 8`)، فقبل نشر التحديث لازم بعد بناء APK ورفعه تعدّل
-`update.json` إلى `versionCode: 8` و`versionName: "1.6"` وتحط `sha256`
-الجديد لملف APK؛ غير كده التطبيق هيرفض التحديث لعدم تطابق النسخة.
+وملف `update.json` الحالي في جذر المشروع بيوصف إصدار **1.6** المنشور
+(`versionCode = 8`) ورابط APK في GitHub Releases. الكود الحالي بقى **1.6.1**
+(`versionCode = 9`). ترتيب النشر مهم: ابني الـAPK وارفعه في Release الأول،
+واحسب `sha256` من نفس الملف النهائي، وبعدين بس عدّل `update.json` إلى
+`versionCode: 9` و`versionName: "1.6.1"` وارفعه. لو `update.json` اترفع
+قبل الـAPK، التطبيق هينزّل النسخة القديمة ويرفضها لعدم تطابق النسخة.
+ويفضّل رابط `apkUrl` يشاور على إصدار بعينه
+(`releases/download/v1.6.1/STAR-Player.apk`) بدل `releases/latest`.
 
 1. ارفع `update.json` وملف APK الجديد على HTTPS (مثلاً GitHub Releases أو سيرفرك).
 2. في `update.json` حط `versionCode` أعلى من النسخة الحالية، و`versionName`،
