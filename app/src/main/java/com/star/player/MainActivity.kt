@@ -1,0 +1,118 @@
+package com.star.player
+
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.content.res.Configuration
+import android.media.AudioManager
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.star.player.core.localization.LocalAppStrings
+import com.star.player.core.localization.stringsFor
+import com.star.player.core.settings.AppLanguage
+import com.star.player.core.settings.SettingsStore
+import com.star.player.core.theme.StarTheme
+import com.star.player.feature.library.StarApp
+import com.star.player.feature.player.PlayerHolder
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // أزرار الصوت الفيزيائية تتحكم في صوت الموسيقى/الفيديو حتى قبل بدء التشغيل.
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        handleViewIntent(intent)
+
+        setContent {
+            val settingsStore = remember { SettingsStore(this) }
+            var settings by remember { mutableStateOf(settingsStore.load()) }
+
+            StarTheme(settings) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (settings.language == AppLanguage.AR_EG) {
+                        LayoutDirection.Rtl
+                    } else {
+                        LayoutDirection.Ltr
+                    },
+                    LocalAppStrings provides stringsFor(settings.language)
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        StarApp(
+                            activity = this,
+                            settings = settings,
+                            onSettingsChanged = { updated ->
+                                val normalized = updated.normalized()
+                                settings = normalized
+                                settingsStore.save(normalized)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleViewIntent(intent)
+    }
+
+    private fun handleViewIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            intent.data?.let { uri ->
+                PlayerHolder.pendingUri = uri.toString()
+            }
+        }
+    }
+
+    /** عند الخروج من التطبيق أثناء التشغيل: ادخل PiP بدل ما تقفل. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (PlayerHolder.playerOpen && PlayerHolder.isPlaying) {
+            enterPip()
+        }
+    }
+
+    fun enterPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val width = PlayerHolder.videoWidth.coerceAtLeast(1)
+        val height = PlayerHolder.videoHeight.coerceAtLeast(1)
+        // أندرويد بيقبل نسب بين 1:2.39 و 2.39:1 بس.
+        val ratio = (width.toFloat() / height.toFloat()).coerceIn(0.42f, 2.39f)
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational((ratio * 100).toInt(), 100))
+            .build()
+        try {
+            // false تعني PiP مقفول أو مرفوض من الجهاز؛ نكمل عادي من غير ما نقع.
+            enterPictureInPictureMode(params)
+        } catch (e: Exception) {
+            // الجهاز ممكن يرفض PiP، مش مشكلة قاتلة.
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PlayerHolder.onPipModeChanged?.invoke(isInPictureInPictureMode)
+    }
+}

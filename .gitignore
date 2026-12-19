@@ -1,0 +1,47 @@
+
+# Gradle
+.gradle/
+**/build/
+.gradle-cache/
+.kotlin/
+
+# Android local configuration
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android generated files
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Signing keys - NEVER upload
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+key.properties
+keystore.properties
+secrets.properties
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Java Heap Dump files
+*.hprof
