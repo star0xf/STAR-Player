@@ -1,0 +1,8 @@
+{
+  "versionCode": 5,
+  "versionName": "1.4",
+  "apkUrl": "https://example.com/star-player/STAR-Player-1.5.apk",
+  "releaseNotes": "إصلاح مشاكل التشغيل\nإضافة مميزات جديدة",
+  "sha256": "",
+  "mandatory": false
+}
