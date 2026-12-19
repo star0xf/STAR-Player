@@ -1,8 +1,8 @@
 {
-  "versionCode": 5,
-  "versionName": "1.4",
+  "versionCode": 6,
+  "versionName": "1.5",
   "apkUrl": "https://github.com/star0xf/STAR-Players/releases/latest/download/STAR-Player.apk",
   "releaseNotes": "إصلاح مشاكل التشغيل\nإضافة مميزات جديدة",
-  "sha256": "",
+  "sha256": "035206CFA4B1C5CF06C2EB6D3A55262B8E4DC49BE10FFE78FDC997793023241C",
   "mandatory": false
 }
