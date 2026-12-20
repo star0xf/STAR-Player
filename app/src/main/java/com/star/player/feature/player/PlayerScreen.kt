@@ -177,6 +177,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import androidx.activity.enableEdgeToEdge
 
 private class VideoSurfaceHolder {
     var aspectLayout: AspectRatioFrameLayout? = null
@@ -722,11 +723,7 @@ fun PlayerScreen(
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // الفيديو يفضل مالي الشاشة كلها، وأزرار الموبايل تظهر عايمة
         // فوقه بدل ما تزق الشاشة وتصغرها.
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val previousStatusBarColor = window.statusBarColor
-        val previousNavigationBarColor = window.navigationBarColor
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        activity.enableEdgeToEdge()
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
         insetsController.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -739,8 +736,6 @@ fun PlayerScreen(
             attrs.screenBrightness =
                 WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             window.attributes = attrs
-            window.statusBarColor = previousStatusBarColor
-            window.navigationBarColor = previousNavigationBarColor
             WindowCompat.setDecorFitsSystemWindows(window, true)
             insetsController.show(WindowInsetsCompat.Type.systemBars())
         }
