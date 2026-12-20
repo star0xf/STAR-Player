@@ -3,7 +3,7 @@
 مشغّل فيديو أندرويد مبني بـ **Kotlin + Jetpack Compose + Media3 ExoPlayer**،
 بواجهة عربي مصري عامي أو إنجليزية.
 
-> النسخة الحالية في الكود هي **1.6.2** (`versionCode = 10`). التعديلات دي اتعملت على الكود المصدري فقط،
+> النسخة الحالية في الكود هي **1.6.3** (`versionCode = 11`). التعديلات دي اتعملت على الكود المصدري فقط،
 > ولم يتم إنتاج APK أو AAB جديد منها في خطوة التطوير دي.
 
 ## المميزات
@@ -167,10 +167,10 @@ app/src/test/java/com/star/player/   # اختبارات منطق الجديد و
 (`versionCode = 8`) ورابط APK في GitHub Releases. الكود الحالي بقى **1.6.2**
 (`versionCode = 10`). ترتيب النشر مهم: ابني الـAPK وارفعه في Release الأول،
 واحسب `sha256` من نفس الملف النهائي، وبعدين بس عدّل `update.json` إلى
-`versionCode: 10` و`versionName: "1.6.2"` وارفعه. لو `update.json` اترفع
+`versionCode: 11` و`versionName: "1.6.3"` وارفعه. لو `update.json` اترفع
 قبل الـAPK، التطبيق هينزّل النسخة القديمة ويرفضها لعدم تطابق النسخة.
 ويفضّل رابط `apkUrl` يشاور على إصدار بعينه
-(`releases/download/v1.6.2/STAR-Player.apk`) بدل `releases/latest`.
+(`releases/download/v1.6.3/STAR-Player.apk`) بدل `releases/latest`.
 
 1. ارفع `update.json` وملف APK الجديد على HTTPS (مثلاً GitHub Releases أو سيرفرك).
 2. في `update.json` حط `versionCode` أعلى من النسخة الحالية، و`versionName`،
