@@ -12,8 +12,8 @@ android {
         applicationId = "com.star.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.6.1"
+        versionCode = 10
+        versionName = "1.6.2"
 
         ndk {
             // من غير x86/x86_64 بتوع المحاكيات: مكتبة FFmpeg موجودة لكل

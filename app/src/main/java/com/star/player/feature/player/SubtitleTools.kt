@@ -297,34 +297,76 @@ class PreviewFrameSource {
     private var retriever = MediaMetadataRetriever()
     private var configuredUri: String? = null
 
+    // صور جاهزة بمفتاح الفيديو والثانية، عشان الرجوع لنفس المكان أثناء
+    // السحب يظهر فوراً من غير قراءة الملف من أول وجديد.
+    private val frameCache = object : LinkedHashMap<String, Bitmap>(32, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, Bitmap>?
+        ): Boolean = size > 32
+    }
+
+    @Synchronized
+    private fun configure(context: Context, uri: String): Boolean {
+        if (configuredUri == uri) return true
+        configuredUri = null
+        runCatching { retriever.release() }
+        retriever = MediaMetadataRetriever()
+        return try {
+            if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                retriever.setDataSource(uri, HashMap())
+            } else {
+                retriever.setDataSource(context, Uri.parse(uri))
+            }
+            configuredUri = uri
+            true
+        } catch (e: Exception) {
+            configuredUri = null
+            runCatching { retriever.release() }
+            retriever = MediaMetadataRetriever()
+            false
+        }
+    }
+
+    /** يفتح الملف ويجهز الـ retriever بدري، من غير ما يقرأ أي صورة. */
+    @Synchronized
+    fun warmUp(context: Context, uri: String) {
+        configure(context, uri)
+    }
+
     @Synchronized
     fun frameAt(context: Context, uri: String, positionMs: Long): Bitmap? {
+        val safePositionMs = positionMs.coerceAtLeast(0L)
+        val cacheKey = uri + "|" + (safePositionMs / 1000L)
+        frameCache[cacheKey]?.let { return it }
         return try {
-            if (configuredUri != uri) {
-                // لو التهيئة فشلت، ما نسيبش المصدر القديم متسجل كأنه جاهز.
-                configuredUri = null
-                runCatching { retriever.release() }
-                retriever = MediaMetadataRetriever()
-                if (uri.startsWith("http://") || uri.startsWith("https://")) {
-                    retriever.setDataSource(uri, HashMap())
-                } else {
-                    retriever.setDataSource(context, Uri.parse(uri))
-                }
-                configuredUri = uri
-            }
-            val frame = retriever.getFrameAtTime(
-                positionMs.coerceAtLeast(0L) * 1000,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-            ) ?: return null
-            // نصغر الصورة لعرض 320 عشان المعاينة خفيفة وما تاكلش ذاكرة.
-            if (frame.width > 320) {
-                val scaledHeight = (frame.height * 320f / frame.width).toInt().coerceAtLeast(1)
+            if (!configure(context, uri)) return null
+            val frameTimeUs = safePositionMs * 1000
+            // من أندرويد 8.1 نقدر نطلب الصورة مصغرة جاهزة، وده أسرع
+            // وأخف من قراءة فريم كامل وبعدين تصغيره عندنا.
+            val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    frameTimeUs,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    320,
+                    180
+                )
+            } else {
+                retriever.getFrameAtTime(
+                    frameTimeUs,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                )
+            } ?: return null
+            val result = if (frame.width > 320) {
+                val scaledHeight = (frame.height * 320f / frame.width).toInt()
+                    .coerceAtLeast(1)
                 val scaled = Bitmap.createScaledBitmap(frame, 320, scaledHeight, true)
                 if (scaled !== frame) frame.recycle()
                 scaled
             } else {
                 frame
             }
+            frameCache[cacheKey] = result
+            result
         } catch (e: Exception) {
             configuredUri = null
             runCatching { retriever.release() }
@@ -337,5 +379,6 @@ class PreviewFrameSource {
     fun release() {
         runCatching { retriever.release() }
         configuredUri = null
+        frameCache.clear()
     }
 }

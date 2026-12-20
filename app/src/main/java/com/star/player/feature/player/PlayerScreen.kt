@@ -28,7 +28,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -238,6 +238,9 @@ fun PlayerScreen(
     var feedbackSeq by remember { mutableIntStateOf(0) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var scrubbing by remember { mutableStateOf<Float?>(null) }
+    var seekDragActive by remember { mutableStateOf(false) }
+    var seekDragTargetMs by remember { mutableLongStateOf(0L) }
+    var seekDragDeltaMs by remember { mutableLongStateOf(0L) }
     var abA by remember { mutableStateOf<Long?>(null) }
     var abB by remember { mutableStateOf<Long?>(null) }
     var sleepEndAt by remember { mutableLongStateOf(0L) }
@@ -478,9 +481,12 @@ fun PlayerScreen(
         showImageSettings,
         showSubtitleSync,
         showBookmarks,
-        showAddBookmark
+        showAddBookmark,
+        seekDragActive,
+        scrubbing != null
     ) {
-        if (controlsVisible && isPlaying && !locked &&
+        if (controlsVisible && isPlaying && !locked && !seekDragActive &&
+            scrubbing == null &&
             !showSpeed && !showTracks && !showMenu && !showImageSettings &&
             !showSubtitleSync && !showBookmarks && !showAddBookmark
         ) {
@@ -572,19 +578,54 @@ fun PlayerScreen(
         }
     }
 
-    // صورة المعاينة أثناء السحب على شريط التقدم، مع تأخير بسيط
-    // عشان ما نقراش صورة مع كل حركة صباع.
-    LaunchedEffect(scrubbing, currentItem?.uri) {
-        val fraction = scrubbing ?: return@LaunchedEffect
+    // تجهيز مصدر صور المعاينة بدري في الخلفية بعد ما التشغيل يبدأ،
+    // عشان أول صورة ما تستناش فتح الملف وتهيئة الـ retriever.
+    LaunchedEffect(currentItem?.uri, controller) {
         val item = currentItem ?: return@LaunchedEffect
-        if (durationMs <= 0) return@LaunchedEffect
-        delay(100)
-        val targetMs = (fraction * durationMs).toLong()
-        val frame = withContext(Dispatchers.IO) {
-            previewSource.frameAt(context, item.uri, targetMs)
+        if (controller == null) return@LaunchedEffect
+        delay(700)
+        withContext(Dispatchers.IO) {
+            previewSource.warmUp(context, item.uri)
         }
-        if (scrubbing != null) {
-            previewBitmap = frame?.asImageBitmap()
+    }
+    LaunchedEffect(controlsVisible, currentItem?.uri) {
+        val item = currentItem ?: return@LaunchedEffect
+        if (controlsVisible) {
+            withContext(Dispatchers.IO) {
+                previewSource.warmUp(context, item.uri)
+            }
+        }
+    }
+
+    // صورة المعاينة أثناء السحب على شريط التقدم أو السحب الأفقي على
+    // الفيديو. بنقرأ أحدث مكان كل 60ms بدل ما نبدأ تأخير جديد مع كل
+    // حركة صباع، لأن التأخير القديم كان بيتصفّر طول ما الصباع بيتحرك
+    // فالصورة ما تظهرش غير بعد ما المستخدم يقف. الصورة القديمة بتفضل
+    // باينة لحد ما الجديدة تجهز، والصور بتتخزن مؤقتاً جوه المصدر.
+    LaunchedEffect(currentItem?.uri) {
+        val item = currentItem ?: return@LaunchedEffect
+        var lastBucket = Long.MIN_VALUE
+        while (true) {
+            val fraction = scrubbing
+            if (fraction != null && durationMs > 0) {
+                val targetMs = (fraction * durationMs).toLong()
+                    .coerceIn(0L, durationMs)
+                val bucket = targetMs / 1000L
+                if (bucket != lastBucket) {
+                    lastBucket = bucket
+                    val frame = withContext(Dispatchers.IO) {
+                        previewSource.frameAt(context, item.uri, targetMs)
+                    }
+                    if (frame != null && scrubbing != null &&
+                        currentItem?.uri == item.uri
+                    ) {
+                        previewBitmap = frame.asImageBitmap()
+                    }
+                }
+            } else {
+                lastBucket = Long.MIN_VALUE
+            }
+            delay(60)
         }
     }
 
@@ -682,6 +723,21 @@ fun PlayerScreen(
         onDispose {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             insetsController.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    // دوسة واحدة على الفيديو تبين عناصر التحكم ومعاها أزرار الموبايل
+    // نفسها (الخروج والهوم وشريط الحالة)، ولما التحكم يختفي أو المستخدم
+    // يدوس تاني يختفوا معاه. في الـ PiP يفضلوا مخفيين.
+    LaunchedEffect(controlsVisible, inPip) {
+        val window = activity.window
+        val insetsController = WindowInsetsControllerCompat(window, window.decorView)
+        insetsController.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (controlsVisible && !inPip) {
+            insetsController.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -1265,6 +1321,28 @@ fun PlayerScreen(
                                     if (locked) return@detectTapGestures
                                     val mediaController = controller
                                         ?: return@detectTapGestures
+                                    // دوس مرتين في النص: تشغيل أو إيقاف.
+                                    // على اليمين أو الشمال: تقديم أو تأخير.
+                                    if (isCenterDoubleTap(offset.x, size.width)) {
+                                        if (mediaController.playbackState ==
+                                            Player.STATE_ENDED
+                                        ) {
+                                            mediaController.seekTo(0)
+                                            mediaController.prepare()
+                                            mediaController.play()
+                                            controlsVisible = false
+                                            showFeedback("▶ " + strings.play)
+                                        } else if (mediaController.playWhenReady) {
+                                            mediaController.pause()
+                                            controlsVisible = true
+                                            showFeedback("⏸ " + strings.pause)
+                                        } else {
+                                            mediaController.play()
+                                            controlsVisible = false
+                                            showFeedback("▶ " + strings.play)
+                                        }
+                                        return@detectTapGestures
+                                    }
                                     val seekMs = settings.seekSeconds * 1000L
                                     if (offset.x > size.width / 2) {
                                         val target = mediaController.currentPosition + seekMs
@@ -1277,11 +1355,11 @@ fun PlayerScreen(
                                         )
                                         showFeedback(
                                             "⏩ " + strings.seekForward.format(
-                                        formatSecondsLabel(
-                                            settings.seekSeconds,
-                                            settings.language == AppLanguage.AR_EG
-                                        )
-                                    )
+                                                formatSecondsLabel(
+                                                    settings.seekSeconds,
+                                                    settings.language == AppLanguage.AR_EG
+                                                )
+                                            )
                                         )
                                     } else {
                                         mediaController.seekTo(
@@ -1290,11 +1368,11 @@ fun PlayerScreen(
                                         )
                                         showFeedback(
                                             "⏪ " + strings.seekBack.format(
-                                        formatSecondsLabel(
-                                            settings.seekSeconds,
-                                            settings.language == AppLanguage.AR_EG
-                                        )
-                                    )
+                                                formatSecondsLabel(
+                                                    settings.seekSeconds,
+                                                    settings.language == AppLanguage.AR_EG
+                                                )
+                                            )
                                         )
                                     }
                                     controlsVisible = false
@@ -1303,33 +1381,141 @@ fun PlayerScreen(
                         }
                         .pointerInput(locked) {
                             if (locked) return@pointerInput
-                            detectVerticalDragGestures(
+                            // سحبة واحدة بقفل اتجاه: أفقي يعني تقديم
+                            // وتأخير في التايم لاين بس، ورأسي يعني صوت
+                            // من اليمين أو إضاءة من الشمال بس. كده
+                            // الحركة يمين وشمال ما تعلّيش الصوت أو
+                            // الإضاءة، والرأسية ما تحركش التايم لاين.
+                            var axis = DragAxis.UNDECIDED
+                            var startOffset = Offset.Zero
+                            var totalX = 0f
+                            var totalY = 0f
+                            var startVolumePercent = 0f
+                            var startBrightness = 0.5f
+                            var seekStartPositionMs = 0L
+                            var seekItemUri: String? = null
+                            var lastVolumeShown = -1
+                            var lastBrightnessShown = -1
+                            detectDragGestures(
                                 onDragStart = { offset ->
-                                    if (offset.x > size.width / 2) {
-                                        volumeDragPercent =
-                                            volumeController.currentPercent().toFloat()
+                                    axis = DragAxis.UNDECIDED
+                                    startOffset = offset
+                                    totalX = 0f
+                                    totalY = 0f
+                                    startVolumePercent =
+                                        volumeController.currentPercent().toFloat()
+                                    volumeDragPercent = startVolumePercent
+                                    startBrightness = brightness
+                                    seekStartPositionMs =
+                                        controller?.currentPosition ?: positionMs
+                                    seekItemUri = currentItem?.uri
+                                    lastVolumeShown = -1
+                                    lastBrightnessShown = -1
+                                    if (holdSpeedActive) stopHoldSpeed()
+                                },
+                                onDragEnd = {
+                                    if (axis == DragAxis.HORIZONTAL &&
+                                        seekDragActive &&
+                                        seekItemUri == currentItem?.uri
+                                    ) {
+                                        controller?.seekTo(seekDragTargetMs)
                                     }
+                                    seekDragActive = false
+                                    if (axis == DragAxis.HORIZONTAL) {
+                                        scrubbing = null
+                                    }
+                                    axis = DragAxis.UNDECIDED
+                                },
+                                onDragCancel = {
+                                    seekDragActive = false
+                                    if (axis == DragAxis.HORIZONTAL) {
+                                        scrubbing = null
+                                    }
+                                    axis = DragAxis.UNDECIDED
                                 }
                             ) { change, dragAmount ->
-                                change.consume()
-                                val fraction = -dragAmount / size.height
-                                if (change.position.x > size.width / 2) {
-                                    volumeDragPercent =
-                                        (volumeDragPercent + fraction * 150f)
-                                            .coerceIn(0f, 100f)
-                                    volumePercent = volumeController.setPercent(volumeDragPercent)
-                                    volumeOverlaySeq++
-                                } else {
-                                    brightness = (brightness + fraction * 1.5f)
-                                        .coerceIn(0.01f, 1f)
-                                    val attrs = activity.window.attributes
-                                    attrs.screenBrightness = brightness
-                                    activity.window.attributes = attrs
-                                    showFeedback(
-                                        "☀️ " + strings.screenBrightness.format(
-                                            (brightness * 100).toInt()
-                                        )
+                                totalX += dragAmount.x
+                                totalY += dragAmount.y
+                                if (axis == DragAxis.UNDECIDED) {
+                                    axis = decideDragAxis(
+                                        totalX,
+                                        totalY,
+                                        viewConfiguration.touchSlop
                                     )
+                                    if (axis == DragAxis.HORIZONTAL) {
+                                        val duration = controller?.duration
+                                            ?.takeIf { it > 0 } ?: durationMs
+                                        if (duration > 0) {
+                                            seekDragActive = true
+                                            controlsVisible = true
+                                            seekDragTargetMs = seekStartPositionMs
+                                                .coerceIn(0L, duration)
+                                            seekDragDeltaMs = 0L
+                                            scrubbing = seekDragTargetMs.toFloat() /
+                                                duration.toFloat()
+                                        }
+                                    }
+                                }
+                                when (axis) {
+                                    DragAxis.UNDECIDED -> Unit
+                                    DragAxis.HORIZONTAL -> {
+                                        change.consume()
+                                        val duration = controller?.duration
+                                            ?.takeIf { it > 0 } ?: durationMs
+                                        if (duration > 0 && size.width > 0) {
+                                            val target = horizontalSeekTargetMs(
+                                                seekStartPositionMs,
+                                                totalX / size.width.toFloat(),
+                                                duration
+                                            )
+                                            seekDragActive = true
+                                            seekDragTargetMs = target
+                                            seekDragDeltaMs =
+                                                target - seekStartPositionMs
+                                            scrubbing = target.toFloat() /
+                                                duration.toFloat()
+                                        }
+                                    }
+                                    DragAxis.VERTICAL -> {
+                                        change.consume()
+                                        if (startOffset.x > size.width / 2) {
+                                            volumeDragPercent = verticalDragValue(
+                                                startVolumePercent,
+                                                totalY,
+                                                size.height,
+                                                range = 150f,
+                                                minValue = 0f,
+                                                maxValue = 100f
+                                            )
+                                            val shown = volumeDragPercent.toInt()
+                                            if (shown != lastVolumeShown) {
+                                                lastVolumeShown = shown
+                                                volumePercent = volumeController
+                                                    .setPercent(volumeDragPercent)
+                                                volumeOverlaySeq++
+                                            }
+                                        } else {
+                                            brightness = verticalDragValue(
+                                                startBrightness,
+                                                totalY,
+                                                size.height,
+                                                range = 1.5f,
+                                                minValue = 0.01f,
+                                                maxValue = 1f
+                                            )
+                                            val shown = (brightness * 100).toInt()
+                                            if (shown != lastBrightnessShown) {
+                                                lastBrightnessShown = shown
+                                                val attrs = activity.window.attributes
+                                                attrs.screenBrightness = brightness
+                                                activity.window.attributes = attrs
+                                                showFeedback(
+                                                    "☀️ " + strings.screenBrightness
+                                                        .format(shown)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1455,6 +1641,60 @@ fun PlayerScreen(
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp
+                    )
+                }
+            }
+
+            // أثناء السحب الأفقي على الفيديو: الوقت اللي رايح له ومقدار
+            // التقديم أو التأخير وصورة المعاينة، في نص الشاشة بعيد عن صباعك.
+            AnimatedVisibility(
+                visible = seekDragActive && !inPip,
+                modifier = Modifier.align(Alignment.Center),
+                enter = fadeIn(tween(durationMillis = 120)) +
+                    scaleIn(tween(durationMillis = 160), initialScale = 0.94f),
+                exit = fadeOut(tween(durationMillis = 100)) +
+                    scaleOut(tween(durationMillis = 120), targetScale = 0.94f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(190.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    previewBitmap?.let { bitmap ->
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Text(
+                        formatDuration(seekDragTargetMs) +
+                            if (durationMs > 0) {
+                                " / " + formatDuration(durationMs)
+                            } else {
+                                ""
+                            },
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        when {
+                            seekDragDeltaMs > 0 ->
+                                "⏩ +" + formatDuration(seekDragDeltaMs)
+                            seekDragDeltaMs < 0 ->
+                                "⏪ -" + formatDuration(-seekDragDeltaMs)
+                            else -> formatDuration(0)
+                        },
+                        color = StarGold,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
                     )
                 }
             }
@@ -1801,9 +2041,12 @@ fun PlayerScreen(
                                     onValueChange = { scrubbing = it },
                                     onValueChangeFinished = {
                                         scrubbing?.let { fraction ->
-                                            controller?.seekTo(
-                                                (fraction * durationMs).toLong()
-                                            )
+                                            if (durationMs > 0) {
+                                                controller?.seekTo(
+                                                    (fraction * durationMs).toLong()
+                                                        .coerceIn(0L, durationMs)
+                                                )
+                                            }
                                         }
                                         scrubbing = null
                                     },
@@ -1963,11 +2206,66 @@ fun PlayerScreen(
     }
 
     if (showSpeed) {
+        // الاتنين باينين مع بعض في نفس النافذة: سرعة التشغيل العادية
+        // وسرعة الضغط المطوّل، واختيار أي واحدة ما يقفلش النافذة عشان
+        // تقدر تظبط التانية في نفس المرة.
         AlertDialog(
             onDismissRequest = { showSpeed = false },
             title = { Text(strings.speedTitle) },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        strings.normalSpeed,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = LocalStarPalette.current.text
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        strings.normalSpeedHint,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalStarPalette.current.muted
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppDefaults.PLAYBACK_SPEEDS.forEach { option ->
+                            FilterChip(
+                                selected = option == speed,
+                                onClick = {
+                                    speed = option
+                                    onSettingsChanged(
+                                        settings.copy(playbackSpeed = option)
+                                    )
+                                    if (holdSpeedActive) {
+                                        speedBeforeHold = option
+                                    } else {
+                                        controller?.playbackParameters =
+                                            PlaybackParameters(option)
+                                    }
+                                },
+                                label = { Text(formatSpeedMultiplier(option)) },
+                                leadingIcon = if (option == speed) {
+                                    {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
                     Text(
                         strings.holdSpeed,
                         fontWeight = FontWeight.ExtraBold,
@@ -1992,53 +2290,22 @@ fun PlayerScreen(
                                         settings.copy(holdSpeedMultiplier = option)
                                     )
                                 },
-                                label = { Text(formatSpeedMultiplier(option)) }
-                            )
-                        }
-                    }
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-                    LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
-                    items(AppDefaults.PLAYBACK_SPEEDS) { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    speed = option
-                                    onSettingsChanged(settings.copy(playbackSpeed = option))
-                                    if (holdSpeedActive) {
-                                        speedBeforeHold = option
-                                    } else {
-                                        controller?.playbackParameters =
-                                            PlaybackParameters(option)
+                                label = { Text(formatSpeedMultiplier(option)) },
+                                leadingIcon = if (
+                                    option == settings.holdSpeedMultiplier
+                                ) {
+                                    {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
-                                    showSpeed = false
+                                } else {
+                                    null
                                 }
-                                .padding(vertical = 12.dp, horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                formatSpeedMultiplier(option),
-                                fontWeight = if (option == speed) {
-                                    FontWeight.ExtraBold
-                                } else {
-                                    FontWeight.Normal
-                                },
-                                color = if (option == speed) {
-                                    LocalStarPalette.current.accent
-                                } else {
-                                    LocalStarPalette.current.text
-                                },
-                                modifier = Modifier.weight(1f)
                             )
-                            if (option == speed) {
-                                Icon(
-                                    Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = LocalStarPalette.current.accent
-                                )
-                            }
                         }
-                    }
                     }
                 }
             },

@@ -1,8 +1,8 @@
 {
-  "versionCode": 9,
-  "versionName": "1.6.1",
+  "versionCode": 10,
+  "versionName": "1.6.2",
   "apkUrl": "https://github.com/star0xf/STAR-Player/releases/latest/download/STAR-Player.apk",
   "releaseNotes": "# الجديد في v1.6\n- **مزامنة الترجمة** وشكلها: حجم ولون وخلفية\n- **علامات مرجعية** باسم جوه الفيديو\n- زرار **افتح بمشغل تاني** للصيغ اللي مش مدعومة\n- معاينة المشهد وانت ساحب شريط التقدم\n- زوم بالقرص ولقطة من الفيديو\n- عرض شبكي للمكتبة\n- دعم صوت **AC3 وDTS**\n\n## إصلاحات\n- صيغة الثواني بقت 10 ثواني بدل 10 ثانية\n- مفتاح لقفل التشغيل في الخلفية وPiP",
-  "sha256": "3EFCC82D7C67080AF5A04E1B1B1CAE1C2ED1669386FFD49F7D7F3EE927C4D76A",
+  "sha256": "51F5B67D1193FA9BC3F5065E3DC394C0CDC23E3165EFA7D0B228A57F333DED3F",
   "mandatory": false
 }
