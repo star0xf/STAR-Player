@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.star.player.core.localization.AppStrings
+import com.star.player.core.theme.LocalStarCornerRadius
 import com.star.player.core.theme.LocalStarPalette
 import com.star.player.data.library.Thumbnails
 import com.star.player.data.model.FolderEntry
@@ -116,7 +117,7 @@ fun VideoRow(
             containerColor = if (selected) palette.surfaceVariant else palette.surface
         ),
         border = if (selected) BorderStroke(2.dp, palette.accent) else null,
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(LocalStarCornerRadius.current)
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
@@ -381,7 +382,7 @@ fun VideoGridItem(
             containerColor = if (selected) palette.surfaceVariant else palette.surface
         ),
         border = if (selected) BorderStroke(2.dp, palette.accent) else null,
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(LocalStarCornerRadius.current)
     ) {
         Column {
             Box(
@@ -533,7 +534,7 @@ fun FolderRow(
                 onLongClick = onLongClick
             ),
         colors = CardDefaults.cardColors(containerColor = palette.surface),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(LocalStarCornerRadius.current)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

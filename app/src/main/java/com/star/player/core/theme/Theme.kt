@@ -15,8 +15,11 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.star.player.core.settings.AppSettings
+import com.star.player.core.settings.AppThemePalette
 import com.star.player.core.settings.FontChoice
 import com.star.player.core.settings.FontWeightChoice
 import com.star.player.core.settings.ThemeMode
@@ -60,6 +63,68 @@ private val LightPalette = StarPalette(
     outline = Color(0xFFD8DEE9),
     isDark = false
 )
+
+private fun palette(
+    background: Long, surface: Long, surfaceVariant: Long, text: Long,
+    muted: Long, accent: Long, onAccent: Long, outline: Long, isDark: Boolean
+) = StarPalette(
+    Color(background), Color(surface), Color(surfaceVariant), Color(text),
+    Color(muted), Color(accent), Color(onAccent), Color(outline), isDark
+)
+
+/** ألوان كل ثيم في الوضع الغامق والفاتح، وبتتستخدم كمان في معاينة الإعدادات. */
+fun starPalette(theme: AppThemePalette, dark: Boolean): StarPalette = when (theme) {
+    AppThemePalette.STAR -> if (dark) DarkPalette else LightPalette
+    AppThemePalette.OCEAN -> if (dark) {
+        palette(0xFF07131F, 0xFF0E2233, 0xFF16334A, 0xFFEAF6FF, 0xFF93B4CC,
+            0xFF38BDF8, 0xFF04222F, 0xFF1E4258, true)
+    } else {
+        palette(0xFFF0F9FF, 0xFFFFFFFF, 0xFFDCEFFB, 0xFF102A3D, 0xFF5B7A8F,
+            0xFF0284C7, 0xFFFFFFFF, 0xFFB9D9EC, false)
+    }
+    AppThemePalette.FOREST -> if (dark) {
+        palette(0xFF0A1710, 0xFF12261A, 0xFF1B3626, 0xFFEAF7EE, 0xFF97B8A4,
+            0xFF4ADE80, 0xFF052E16, 0xFF274A34, true)
+    } else {
+        palette(0xFFF2FBF4, 0xFFFFFFFF, 0xFFDFF2E4, 0xFF16301F, 0xFF5F7D69,
+            0xFF16A34A, 0xFFFFFFFF, 0xFFBFE3CC, false)
+    }
+    AppThemePalette.ROSE -> if (dark) {
+        palette(0xFF1B0D14, 0xFF2B1620, 0xFF3D2030, 0xFFFFEEF4, 0xFFC49AAB,
+            0xFFFB7185, 0xFF3B0A14, 0xFF523040, true)
+    } else {
+        palette(0xFFFFF5F7, 0xFFFFFFFF, 0xFFFFE1E9, 0xFF3D1622, 0xFF8A6472,
+            0xFFE11D48, 0xFFFFFFFF, 0xFFF3C3D1, false)
+    }
+    AppThemePalette.VIOLET -> if (dark) {
+        palette(0xFF130D24, 0xFF1F1738, 0xFF2C2150, 0xFFF1EBFF, 0xFFABA0CC,
+            0xFFA78BFA, 0xFF21094A, 0xFF3D3170, true)
+    } else {
+        palette(0xFFF7F3FF, 0xFFFFFFFF, 0xFFE9E1FF, 0xFF291A4D, 0xFF71648F,
+            0xFF7C3AED, 0xFFFFFFFF, 0xFFD5C8F5, false)
+    }
+    AppThemePalette.MONO -> if (dark) {
+        palette(0xFF0A0A0A, 0xFF171717, 0xFF262626, 0xFFF5F5F5, 0xFFA3A3A3,
+            0xFFFFFFFF, 0xFF000000, 0xFF333333, true)
+    } else {
+        palette(0xFFFAFAFA, 0xFFFFFFFF, 0xFFEBEBEB, 0xFF171717, 0xFF666666,
+            0xFF171717, 0xFFFFFFFF, 0xFFD4D4D4, false)
+    }
+}
+
+/** ألوان مميزة جاهزة، والأول معناه لون الثيم نفسه. */
+val AccentColorChoices: List<Color?> = listOf(
+    null,
+    Color(0xFFFFC53D),
+    Color(0xFF38BDF8),
+    Color(0xFF4ADE80),
+    Color(0xFFFB7185),
+    Color(0xFFA78BFA),
+    Color(0xFFFB923C),
+    Color(0xFFF87171)
+)
+
+val LocalStarCornerRadius = staticCompositionLocalOf { 18.dp }
 
 val LocalStarPalette = staticCompositionLocalOf { DarkPalette }
 
@@ -216,7 +281,16 @@ fun StarTheme(settings: AppSettings, content: @Composable () -> Unit) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val palette = if (dark) DarkPalette else LightPalette
+    val basePalette = starPalette(settings.appTheme, dark)
+    val accentOverride = AccentColorChoices.getOrNull(settings.accentColor)
+    val palette = if (accentOverride == null) {
+        basePalette
+    } else {
+        basePalette.copy(
+            accent = accentOverride,
+            onAccent = if (dark) Color(0xFF111111) else Color.White
+        )
+    }
     val colors = if (dark) {
         darkColorScheme(
             primary = palette.accent,
@@ -253,6 +327,7 @@ fun StarTheme(settings: AppSettings, content: @Composable () -> Unit) {
 
     CompositionLocalProvider(
         LocalStarPalette provides palette,
+        LocalStarCornerRadius provides settings.cornerRadiusDp.dp,
         LocalDensity provides scaledDensity
     ) {
         MaterialTheme(

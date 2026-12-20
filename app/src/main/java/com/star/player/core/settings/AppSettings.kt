@@ -4,6 +4,9 @@ import android.content.Context
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** ثيمات ألوان التطبيق، وكل ثيم له نسخة غامقة وفاتحة. */
+enum class AppThemePalette { STAR, OCEAN, FOREST, ROSE, VIOLET, MONO }
+
 enum class AppLanguage { AR_EG, EN }
 
 enum class FontChoice { DEFAULT, NOTO_SANS, KUFI, NASKH, NASTALIQ, MONOSPACE }
@@ -61,7 +64,21 @@ data class AppSettings(
     val shuffle: Boolean = false,
     val libraryGridView: Boolean = false,
     // التشغيل في الخلفية وPiP: لو اتقفل، الفيديو يقف أول ما تخرج من التطبيق.
-    val backgroundPlayback: Boolean = true
+    val backgroundPlayback: Boolean = true,
+    // تخصيص الشكل والإيماءات من صفحة الإعدادات.
+    val appTheme: AppThemePalette = AppThemePalette.STAR,
+    // 0 يعني لون الثيم نفسه، وباقي الأرقام ألوان مميزة جاهزة.
+    val accentColor: Int = 0,
+    val cornerRadiusDp: Int = 18,
+    // 0 يعني عناصر التحكم ما تختفيش لوحدها.
+    val controlsHideMs: Int = 3500,
+    // سحبة بعرض الشاشة كله تساوي كام دقيقة تقديم أو تأخير.
+    val swipeSeekMinutes: Int = 3,
+    val gestureHorizontalSeek: Boolean = true,
+    val gestureVertical: Boolean = true,
+    val doubleTapCenterPlayPause: Boolean = true,
+    val showSystemBarsWithControls: Boolean = true,
+    val animationsEnabled: Boolean = true
 ) {
     fun normalized(): AppSettings = copy(
         fontScale = fontScale.coerceIn(AppDefaults.MIN_FONT_SCALE, AppDefaults.MAX_FONT_SCALE),
@@ -77,7 +94,11 @@ data class AppSettings(
         subtitleTextScale = subtitleTextScale.coerceIn(0.7f, 1.6f),
         subtitleColor = subtitleColor.coerceIn(0, 3),
         subtitleBackground = subtitleBackground.coerceIn(0, 2),
-        repeatMode = repeatMode.coerceIn(0, 2)
+        repeatMode = repeatMode.coerceIn(0, 2),
+        accentColor = accentColor.coerceIn(0, 7),
+        cornerRadiusDp = cornerRadiusDp.coerceIn(0, 32),
+        controlsHideMs = controlsHideMs.coerceIn(0, 15_000),
+        swipeSeekMinutes = swipeSeekMinutes.coerceIn(1, 15)
     )
 }
 
@@ -98,6 +119,9 @@ object AppDefaults {
     const val MAX_HOLD_SPEED_MULTIPLIER = 4f
     val HOLD_SPEED_MULTIPLIERS = listOf(1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
     val SLEEP_TIMER_MINUTES = listOf(0, 15, 30, 45, 60)
+    val CONTROLS_HIDE_OPTIONS_MS = listOf(2000, 3500, 5000, 8000, 0)
+    val SWIPE_SEEK_MINUTE_OPTIONS = listOf(1, 3, 5, 10)
+    val CORNER_RADIUS_OPTIONS_DP = listOf(0, 10, 18, 28)
 }
 
 /** حفظ إعدادات التطبيق فقط؛ بيانات المكتبة والمشاهدة مسؤولية Store. */
@@ -134,7 +158,17 @@ class SettingsStore(context: Context) {
         repeatMode = prefs.getInt(KEY_REPEAT_MODE, 0),
         shuffle = prefs.getBoolean(KEY_SHUFFLE, false),
         libraryGridView = prefs.getBoolean(KEY_LIBRARY_GRID_VIEW, false),
-        backgroundPlayback = prefs.getBoolean(KEY_BACKGROUND_PLAYBACK, true)
+        backgroundPlayback = prefs.getBoolean(KEY_BACKGROUND_PLAYBACK, true),
+        appTheme = enumValue(KEY_APP_THEME, AppThemePalette.STAR),
+        accentColor = prefs.getInt(KEY_ACCENT_COLOR, 0),
+        cornerRadiusDp = prefs.getInt(KEY_CORNER_RADIUS, 18),
+        controlsHideMs = prefs.getInt(KEY_CONTROLS_HIDE_MS, 3500),
+        swipeSeekMinutes = prefs.getInt(KEY_SWIPE_SEEK_MINUTES, 3),
+        gestureHorizontalSeek = prefs.getBoolean(KEY_GESTURE_HORIZONTAL, true),
+        gestureVertical = prefs.getBoolean(KEY_GESTURE_VERTICAL, true),
+        doubleTapCenterPlayPause = prefs.getBoolean(KEY_DOUBLE_TAP_CENTER, true),
+        showSystemBarsWithControls = prefs.getBoolean(KEY_SYSTEM_BARS, true),
+        animationsEnabled = prefs.getBoolean(KEY_ANIMATIONS, true)
     ).normalized()
 
     fun save(settings: AppSettings) {
@@ -164,6 +198,16 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SHUFFLE, value.shuffle)
             .putBoolean(KEY_LIBRARY_GRID_VIEW, value.libraryGridView)
             .putBoolean(KEY_BACKGROUND_PLAYBACK, value.backgroundPlayback)
+            .putString(KEY_APP_THEME, value.appTheme.name)
+            .putInt(KEY_ACCENT_COLOR, value.accentColor)
+            .putInt(KEY_CORNER_RADIUS, value.cornerRadiusDp)
+            .putInt(KEY_CONTROLS_HIDE_MS, value.controlsHideMs)
+            .putInt(KEY_SWIPE_SEEK_MINUTES, value.swipeSeekMinutes)
+            .putBoolean(KEY_GESTURE_HORIZONTAL, value.gestureHorizontalSeek)
+            .putBoolean(KEY_GESTURE_VERTICAL, value.gestureVertical)
+            .putBoolean(KEY_DOUBLE_TAP_CENTER, value.doubleTapCenterPlayPause)
+            .putBoolean(KEY_SYSTEM_BARS, value.showSystemBarsWithControls)
+            .putBoolean(KEY_ANIMATIONS, value.animationsEnabled)
             .apply()
     }
 
@@ -211,5 +255,15 @@ class SettingsStore(context: Context) {
         const val KEY_SHUFFLE = "shuffle"
         const val KEY_LIBRARY_GRID_VIEW = "libraryGridView"
         const val KEY_BACKGROUND_PLAYBACK = "backgroundPlayback"
+        const val KEY_APP_THEME = "appThemePalette"
+        const val KEY_ACCENT_COLOR = "accentColor"
+        const val KEY_CORNER_RADIUS = "cornerRadiusDp"
+        const val KEY_CONTROLS_HIDE_MS = "controlsHideMs"
+        const val KEY_SWIPE_SEEK_MINUTES = "swipeSeekMinutes"
+        const val KEY_GESTURE_HORIZONTAL = "gestureHorizontalSeek"
+        const val KEY_GESTURE_VERTICAL = "gestureVertical"
+        const val KEY_DOUBLE_TAP_CENTER = "doubleTapCenterPlayPause"
+        const val KEY_SYSTEM_BARS = "showSystemBarsWithControls"
+        const val KEY_ANIMATIONS = "animationsEnabled"
     }
 }

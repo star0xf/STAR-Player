@@ -135,6 +135,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
@@ -215,6 +216,7 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val accentColor = LocalStarPalette.current.accent
     val configuration = LocalConfiguration.current
 
     var controller by remember { mutableStateOf<MediaController?>(null) }
@@ -490,8 +492,10 @@ fun PlayerScreen(
             !showSpeed && !showTracks && !showMenu && !showImageSettings &&
             !showSubtitleSync && !showBookmarks && !showAddBookmark
         ) {
-            delay(3500)
-            controlsVisible = false
+            if (settings.controlsHideMs > 0) {
+                delay(settings.controlsHideMs.toLong())
+                controlsVisible = false
+            }
         }
     }
 
@@ -716,12 +720,28 @@ fun PlayerScreen(
     DisposableEffect(Unit) {
         val window = activity.window
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // الفيديو يفضل مالي الشاشة كلها، وأزرار الموبايل تظهر عايمة
+        // فوقه بدل ما تزق الشاشة وتصغرها.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val previousStatusBarColor = window.statusBarColor
+        val previousNavigationBarColor = window.navigationBarColor
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
         insetsController.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insetsController.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // إضاءة الشاشة اللي اتغيرت بالسحب تخص المشاهدة بس،
+            // فترجع لإضاءة الموبايل العادية أول ما تخرج من الفيديو.
+            val attrs = window.attributes
+            attrs.screenBrightness =
+                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = attrs
+            window.statusBarColor = previousStatusBarColor
+            window.navigationBarColor = previousNavigationBarColor
+            WindowCompat.setDecorFitsSystemWindows(window, true)
             insetsController.show(WindowInsetsCompat.Type.systemBars())
         }
     }
@@ -729,12 +749,12 @@ fun PlayerScreen(
     // دوسة واحدة على الفيديو تبين عناصر التحكم ومعاها أزرار الموبايل
     // نفسها (الخروج والهوم وشريط الحالة)، ولما التحكم يختفي أو المستخدم
     // يدوس تاني يختفوا معاه. في الـ PiP يفضلوا مخفيين.
-    LaunchedEffect(controlsVisible, inPip) {
+    LaunchedEffect(controlsVisible, inPip, settings.showSystemBarsWithControls) {
         val window = activity.window
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
         insetsController.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (controlsVisible && !inPip) {
+        if (controlsVisible && !inPip && settings.showSystemBarsWithControls) {
             insetsController.show(WindowInsetsCompat.Type.systemBars())
         } else {
             insetsController.hide(WindowInsetsCompat.Type.systemBars())
@@ -1323,7 +1343,9 @@ fun PlayerScreen(
                                         ?: return@detectTapGestures
                                     // دوس مرتين في النص: تشغيل أو إيقاف.
                                     // على اليمين أو الشمال: تقديم أو تأخير.
-                                    if (isCenterDoubleTap(offset.x, size.width)) {
+                                    if (settings.doubleTapCenterPlayPause &&
+                                        isCenterDoubleTap(offset.x, size.width)
+                                    ) {
                                         if (mediaController.playbackState ==
                                             Player.STATE_ENDED
                                         ) {
@@ -1379,7 +1401,12 @@ fun PlayerScreen(
                                 }
                             )
                         }
-                        .pointerInput(locked) {
+                        .pointerInput(
+                            locked,
+                            settings.gestureHorizontalSeek,
+                            settings.gestureVertical,
+                            settings.swipeSeekMinutes
+                        ) {
                             if (locked) return@pointerInput
                             // سحبة واحدة بقفل اتجاه: أفقي يعني تقديم
                             // وتأخير في التايم لاين بس، ورأسي يعني صوت
@@ -1442,7 +1469,9 @@ fun PlayerScreen(
                                         totalY,
                                         viewConfiguration.touchSlop
                                     )
-                                    if (axis == DragAxis.HORIZONTAL) {
+                                    if (axis == DragAxis.HORIZONTAL &&
+                                        settings.gestureHorizontalSeek
+                                    ) {
                                         val duration = controller?.duration
                                             ?.takeIf { it > 0 } ?: durationMs
                                         if (duration > 0) {
@@ -1459,6 +1488,9 @@ fun PlayerScreen(
                                 when (axis) {
                                     DragAxis.UNDECIDED -> Unit
                                     DragAxis.HORIZONTAL -> {
+                                        if (!settings.gestureHorizontalSeek) {
+                                            return@detectDragGestures
+                                        }
                                         change.consume()
                                         val duration = controller?.duration
                                             ?.takeIf { it > 0 } ?: durationMs
@@ -1466,7 +1498,8 @@ fun PlayerScreen(
                                             val target = horizontalSeekTargetMs(
                                                 seekStartPositionMs,
                                                 totalX / size.width.toFloat(),
-                                                duration
+                                                duration,
+                                                settings.swipeSeekMinutes * 60_000L
                                             )
                                             seekDragActive = true
                                             seekDragTargetMs = target
@@ -1477,6 +1510,9 @@ fun PlayerScreen(
                                         }
                                     }
                                     DragAxis.VERTICAL -> {
+                                        if (!settings.gestureVertical) {
+                                            return@detectDragGestures
+                                        }
                                         change.consume()
                                         if (startOffset.x > size.width / 2) {
                                             volumeDragPercent = verticalDragValue(
@@ -1632,7 +1668,7 @@ fun PlayerScreen(
                     Icon(
                         Icons.Filled.Speed,
                         contentDescription = strings.holdSpeedActive,
-                        tint = StarGold,
+                        tint = accentColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(4.dp))
@@ -1692,7 +1728,7 @@ fun PlayerScreen(
                                 "⏪ -" + formatDuration(-seekDragDeltaMs)
                             else -> formatDuration(0)
                         },
-                        color = StarGold,
+                        color = accentColor,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -1724,7 +1760,7 @@ fun PlayerScreen(
                     Spacer(Modifier.width(10.dp))
                     LinearProgressIndicator(
                         progress = { volumePercent / 100f },
-                        color = StarGold,
+                        color = accentColor,
                         trackColor = Color.White.copy(alpha = 0.25f),
                         modifier = Modifier.width(150.dp)
                     )
@@ -1768,7 +1804,7 @@ fun PlayerScreen(
                 exit = fadeOut(tween(durationMillis = 140)) +
                     scaleOut(tween(durationMillis = 140), targetScale = 0.9f)
             ) {
-                CircularProgressIndicator(color = StarGold)
+                CircularProgressIndicator(color = accentColor)
             }
 
             AnimatedVisibility(
@@ -1793,17 +1829,29 @@ fun PlayerScreen(
                     Icon(
                         Icons.Filled.Lock,
                         contentDescription = strings.unlockScreen,
-                        tint = StarGold
+                        tint = accentColor
                     )
                 }
             }
 
             AnimatedVisibility(
                 visible = controlsVisible && !locked && !inPip,
-                enter = fadeIn(tween(durationMillis = 200)) +
-                    scaleIn(tween(durationMillis = 240), initialScale = 0.985f),
-                exit = fadeOut(tween(durationMillis = 170)) +
-                    scaleOut(tween(durationMillis = 190), targetScale = 0.985f)
+                enter = fadeIn(
+                    tween(durationMillis = if (settings.animationsEnabled) 220 else 0)
+                ) + slideInVertically(
+                    tween(durationMillis = if (settings.animationsEnabled) 260 else 0)
+                ) { it / 24 } + scaleIn(
+                    tween(durationMillis = if (settings.animationsEnabled) 260 else 0),
+                    initialScale = 0.985f
+                ),
+                exit = fadeOut(
+                    tween(durationMillis = if (settings.animationsEnabled) 180 else 0)
+                ) + slideOutVertically(
+                    tween(durationMillis = if (settings.animationsEnabled) 220 else 0)
+                ) { it / 24 } + scaleOut(
+                    tween(durationMillis = if (settings.animationsEnabled) 220 else 0),
+                    targetScale = 0.985f
+                )
             ) {
                 Column(
                     modifier = Modifier
@@ -1841,7 +1889,7 @@ fun PlayerScreen(
                         ) {
                             Text(
                                 "A-B",
-                                color = StarGold,
+                                color = accentColor,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.padding(horizontal = 4.dp)
                             )
@@ -1856,7 +1904,7 @@ fun PlayerScreen(
                             Icon(
                                 Icons.Filled.Bedtime,
                                 contentDescription = strings.sleepTimer,
-                                tint = StarGold,
+                                tint = accentColor,
                                 modifier = Modifier.padding(horizontal = 4.dp)
                             )
                         }
@@ -1918,7 +1966,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .size(76.dp)
                                 .clip(CircleShape)
-                                .background(StarGold)
+                                .background(accentColor)
                                 .clickable {
                                     val mediaController = controller ?: return@clickable
                                     if (mediaController.isPlaying) {
@@ -1987,7 +2035,7 @@ fun PlayerScreen(
                             val previewX = (maxWidth * previewFraction - 80.dp)
                                 .coerceIn(0.dp, (maxWidth - 160.dp).coerceAtLeast(0.dp))
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = scrubbing != null,
+                                visible = scrubbing != null && !seekDragActive,
                                 modifier = Modifier.offset(x = previewX),
                                 enter = fadeIn(tween(durationMillis = 140)) +
                                     scaleIn(tween(durationMillis = 180), initialScale = 0.9f),
@@ -2051,8 +2099,8 @@ fun PlayerScreen(
                                         scrubbing = null
                                     },
                                     colors = SliderDefaults.colors(
-                                        thumbColor = StarGold,
-                                        activeTrackColor = StarGold,
+                                        thumbColor = accentColor,
+                                        activeTrackColor = accentColor,
                                         inactiveTrackColor = Color.White.copy(alpha = 0.3f)
                                     ),
                                     modifier = Modifier.fillMaxWidth()
@@ -2078,7 +2126,7 @@ fun PlayerScreen(
                                                     .offset(x = dotX)
                                                     .size(6.dp)
                                                     .clip(CircleShape)
-                                                    .background(StarGold)
+                                                    .background(accentColor)
                                             )
                                         }
                                     }
@@ -2175,7 +2223,7 @@ fun PlayerScreen(
                                         else -> strings.repeatOff
                                     },
                                     tint = if (settings.repeatMode != 0) {
-                                        StarGold
+                                        accentColor
                                     } else {
                                         Color.White
                                     }
@@ -2195,7 +2243,7 @@ fun PlayerScreen(
                                     } else {
                                         strings.shuffleOff
                                     },
-                                    tint = if (settings.shuffle) StarGold else Color.White
+                                    tint = if (settings.shuffle) accentColor else Color.White
                                 )
                             }
                         }
@@ -2582,8 +2630,8 @@ fun PlayerScreen(
                         },
                         valueRange = 0.7f..1.6f,
                         colors = SliderDefaults.colors(
-                            thumbColor = StarGold,
-                            activeTrackColor = StarGold,
+                            thumbColor = accentColor,
+                            activeTrackColor = accentColor,
                             inactiveTrackColor = palette.muted.copy(alpha = 0.3f)
                         )
                     )

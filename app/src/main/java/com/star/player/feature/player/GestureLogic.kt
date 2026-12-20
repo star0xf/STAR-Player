@@ -39,10 +39,14 @@ fun isCenterDoubleTap(x: Float, widthPx: Int): Boolean {
 fun horizontalSeekTargetMs(
     startPositionMs: Long,
     dragFractionOfWidth: Float,
-    durationMs: Long
+    durationMs: Long,
+    fullSwipeWindowLimitMs: Long = 180_000L
 ): Long {
     if (durationMs <= 0L) return startPositionMs.coerceAtLeast(0L)
-    val fullSwipeWindowMs = minOf(durationMs, 180_000L)
+    val fullSwipeWindowMs = minOf(
+        durationMs,
+        fullSwipeWindowLimitMs.coerceAtLeast(1_000L)
+    )
     val deltaMs = (dragFractionOfWidth * fullSwipeWindowMs).toLong()
     return (startPositionMs + deltaMs).coerceIn(0L, durationMs)
 }

@@ -284,7 +284,40 @@ class AppStringsPart6(
     val zoomReset: String,
     val deleteBookmark: String,
     val backgroundPlayback: String,
-    val backgroundPlaybackHint: String
+    val backgroundPlaybackHint: String,
+    val appTheme: String,
+    val appThemeHint: String,
+    val themeStar: String,
+    val themeOcean: String,
+    val themeForest: String,
+    val themeRose: String,
+    val themeViolet: String,
+    val themeMono: String,
+    val accentColor: String,
+    val accentThemeDefault: String,
+    val cornerRadius: String,
+    val cornerSharp: String,
+    val cornerSoft: String,
+    val cornerRound: String,
+    val cornerExtraRound: String,
+    val controlsHideAfter: String,
+    val neverHide: String,
+    val secondsShort: String,
+    val swipeSeekAmount: String,
+    val swipeSeekHint: String,
+    val gestureHorizontalSeek: String,
+    val gestureVertical: String,
+    val doubleTapCenter: String,
+    val systemBarsWithControls: String,
+    val systemBarsHint: String,
+    val animations: String,
+    val animationsHint: String,
+    val customize: String,
+    val defaultPlaybackSpeed: String,
+    val subtitleSettings: String,
+    val aspectDefault: String,
+    val repeatDefault: String,
+    val shuffleDefault: String
 )
 
 class AppStrings(
@@ -552,6 +585,39 @@ class AppStrings(
     val deleteBookmark: String get() = part6.deleteBookmark
     val backgroundPlayback: String get() = part6.backgroundPlayback
     val backgroundPlaybackHint: String get() = part6.backgroundPlaybackHint
+    val appTheme: String get() = part6.appTheme
+    val appThemeHint: String get() = part6.appThemeHint
+    val themeStar: String get() = part6.themeStar
+    val themeOcean: String get() = part6.themeOcean
+    val themeForest: String get() = part6.themeForest
+    val themeRose: String get() = part6.themeRose
+    val themeViolet: String get() = part6.themeViolet
+    val themeMono: String get() = part6.themeMono
+    val accentColor: String get() = part6.accentColor
+    val accentThemeDefault: String get() = part6.accentThemeDefault
+    val cornerRadius: String get() = part6.cornerRadius
+    val cornerSharp: String get() = part6.cornerSharp
+    val cornerSoft: String get() = part6.cornerSoft
+    val cornerRound: String get() = part6.cornerRound
+    val cornerExtraRound: String get() = part6.cornerExtraRound
+    val controlsHideAfter: String get() = part6.controlsHideAfter
+    val neverHide: String get() = part6.neverHide
+    val secondsShort: String get() = part6.secondsShort
+    val swipeSeekAmount: String get() = part6.swipeSeekAmount
+    val swipeSeekHint: String get() = part6.swipeSeekHint
+    val gestureHorizontalSeek: String get() = part6.gestureHorizontalSeek
+    val gestureVertical: String get() = part6.gestureVertical
+    val doubleTapCenter: String get() = part6.doubleTapCenter
+    val systemBarsWithControls: String get() = part6.systemBarsWithControls
+    val systemBarsHint: String get() = part6.systemBarsHint
+    val animations: String get() = part6.animations
+    val animationsHint: String get() = part6.animationsHint
+    val customize: String get() = part6.customize
+    val defaultPlaybackSpeed: String get() = part6.defaultPlaybackSpeed
+    val subtitleSettings: String get() = part6.subtitleSettings
+    val aspectDefault: String get() = part6.aspectDefault
+    val repeatDefault: String get() = part6.repeatDefault
+    val shuffleDefault: String get() = part6.shuffleDefault
 }
 
 val ArabicStrings = AppStrings(
@@ -822,7 +888,40 @@ val ArabicStrings = AppStrings(
         zoomReset = "رجّع الزوم",
         deleteBookmark = "احذف العلامة",
         backgroundPlayback = "التشغيل في الخلفية",
-        backgroundPlaybackHint = "لو قفلته، الفيديو هيقف أول ما تخرج من التطبيق، ووضع PiP هيتقفل كمان."
+        backgroundPlaybackHint = "لو قفلته، الفيديو هيقف أول ما تخرج من التطبيق، ووضع PiP هيتقفل كمان.",
+        appTheme = "ثيم التطبيق",
+        appThemeHint = "اختار ألوان التطبيق، وبتتطبق على طول من غير ما تقفل وتفتح.",
+        themeStar = "النجمة الدهبي",
+        themeOcean = "المحيط",
+        themeForest = "الغابة",
+        themeRose = "الوردي",
+        themeViolet = "البنفسجي",
+        themeMono = "أبيض وأسود",
+        accentColor = "اللون المميز",
+        accentThemeDefault = "لون الثيم",
+        cornerRadius = "استدارة الحواف",
+        cornerSharp = "حادة",
+        cornerSoft = "خفيفة",
+        cornerRound = "مدورة",
+        cornerExtraRound = "مدورة قوي",
+        controlsHideAfter = "اختفاء عناصر التحكم",
+        neverHide = "ما تختفيش",
+        secondsShort = "%d ثانية",
+        swipeSeekAmount = "السحب يمين وشمال",
+        swipeSeekHint = "سحبة بعرض الشاشة كله تقدّم أو تأخّر بالمقدار ده.",
+        gestureHorizontalSeek = "السحب يمين وشمال للتقديم والتأخير",
+        gestureVertical = "السحب لفوق وتحت للصوت والإضاءة",
+        doubleTapCenter = "دوس مرتين في النص للتشغيل والإيقاف",
+        systemBarsWithControls = "أزرار الموبايل مع عناصر التحكم",
+        systemBarsHint = "أزرار الخروج والهوم تظهر عايمة فوق الفيديو لما تدوس عليه.",
+        animations = "الأنيميشن",
+        animationsHint = "حركة ناعمة عند ظهور واختفاء عناصر التحكم.",
+        customize = "التخصيص",
+        defaultPlaybackSpeed = "سرعة التشغيل الافتراضية",
+        subtitleSettings = "إعدادات الترجمة",
+        aspectDefault = "أبعاد العرض الافتراضية",
+        repeatDefault = "التكرار",
+        shuffleDefault = "التشغيل العشوائي"
     )
 )
 
@@ -1094,7 +1193,40 @@ val EnglishStrings = AppStrings(
         zoomReset = "Reset zoom",
         deleteBookmark = "Delete bookmark",
         backgroundPlayback = "Background playback",
-        backgroundPlaybackHint = "When off, the video pauses as soon as you leave the app, and PiP is disabled too."
+        backgroundPlaybackHint = "When off, the video pauses as soon as you leave the app, and PiP is disabled too.",
+        appTheme = "App theme",
+        appThemeHint = "Pick the app colors. They apply right away.",
+        themeStar = "Golden star",
+        themeOcean = "Ocean",
+        themeForest = "Forest",
+        themeRose = "Rose",
+        themeViolet = "Violet",
+        themeMono = "Black and white",
+        accentColor = "Accent color",
+        accentThemeDefault = "Theme color",
+        cornerRadius = "Corner roundness",
+        cornerSharp = "Sharp",
+        cornerSoft = "Soft",
+        cornerRound = "Round",
+        cornerExtraRound = "Extra round",
+        controlsHideAfter = "Hide controls after",
+        neverHide = "Never",
+        secondsShort = "%d sec",
+        swipeSeekAmount = "Left/right swipe",
+        swipeSeekHint = "A full-width swipe seeks by this amount.",
+        gestureHorizontalSeek = "Swipe left/right to seek",
+        gestureVertical = "Swipe up/down for volume and brightness",
+        doubleTapCenter = "Double-tap center to play/pause",
+        systemBarsWithControls = "Phone buttons with controls",
+        systemBarsHint = "Exit and home buttons float over the video when you tap it.",
+        animations = "Animations",
+        animationsHint = "Smooth motion when controls show and hide.",
+        customize = "Customize",
+        defaultPlaybackSpeed = "Default playback speed",
+        subtitleSettings = "Subtitle settings",
+        aspectDefault = "Default aspect ratio",
+        repeatDefault = "Repeat",
+        shuffleDefault = "Shuffle"
     )
 )
 
