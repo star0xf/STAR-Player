@@ -317,7 +317,10 @@ class AppStringsPart6(
     val subtitleSettings: String,
     val aspectDefault: String,
     val repeatDefault: String,
-    val shuffleDefault: String
+    val shuffleDefault: String,
+    val playbackSection: String,
+    val gesturesSection: String,
+    val themeModeLabel: String
 )
 
 class AppStrings(
@@ -618,6 +621,9 @@ class AppStrings(
     val aspectDefault: String get() = part6.aspectDefault
     val repeatDefault: String get() = part6.repeatDefault
     val shuffleDefault: String get() = part6.shuffleDefault
+    val playbackSection: String get() = part6.playbackSection
+    val gesturesSection: String get() = part6.gesturesSection
+    val themeModeLabel: String get() = part6.themeModeLabel
 }
 
 val ArabicStrings = AppStrings(
@@ -921,7 +927,10 @@ val ArabicStrings = AppStrings(
         subtitleSettings = "إعدادات الترجمة",
         aspectDefault = "أبعاد العرض الافتراضية",
         repeatDefault = "التكرار",
-        shuffleDefault = "التشغيل العشوائي"
+        shuffleDefault = "التشغيل العشوائي",
+        playbackSection = "التشغيل",
+        gesturesSection = "الإيماءات والتحكم",
+        themeModeLabel = "وضع الثيم"
     )
 )
 
@@ -1226,7 +1235,10 @@ val EnglishStrings = AppStrings(
         subtitleSettings = "Subtitle settings",
         aspectDefault = "Default aspect ratio",
         repeatDefault = "Repeat",
-        shuffleDefault = "Shuffle"
+        shuffleDefault = "Shuffle",
+        playbackSection = "Playback",
+        gesturesSection = "Gestures & controls",
+        themeModeLabel = "Theme mode"
     )
 )
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +74,8 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SettingsCard(title = strings.appTheme, hint = strings.appThemeHint) {
+            SettingsCard(title = strings.appearance, hint = strings.appThemeHint) {
+                SectionLabel(strings.appTheme)
                 ThemePaletteRow(settings = settings, strings = strings) {
                     onSettingsChanged(settings.copy(appTheme = it))
                 }
@@ -98,11 +100,8 @@ fun SettingsScreen(
                         onSettingsChanged(settings.copy(cornerRadiusDp = it))
                     }
                 )
-            }
-        }
-
-        item {
-            SettingsCard(title = strings.appearance, hint = strings.appearanceHint) {
+                SettingsDivider()
+                SectionLabel(strings.themeModeLabel)
                 ChoiceRow(
                     options = listOf(
                         ThemeMode.SYSTEM to strings.themeSystem,
@@ -176,7 +175,7 @@ fun SettingsScreen(
         }
 
         item {
-            SettingsCard(title = strings.playerSettings) {
+            SettingsCard(title = strings.playbackSection) {
                 SectionLabel(strings.seekSeconds)
                 ChoiceRow(
                     options = AppDefaults.SEEK_SECOND_OPTIONS.map {
@@ -252,7 +251,11 @@ fun SettingsScreen(
                     }
                 )
 
-                Spacer(Modifier.height(16.dp))
+            }
+        }
+
+        item {
+            SettingsCard(title = strings.gesturesSection) {
                 SectionLabel(strings.controlsHideAfter)
                 ChoiceRow(
                     options = AppDefaults.CONTROLS_HIDE_OPTIONS_MS.map { ms ->
@@ -373,59 +376,6 @@ fun SettingsScreen(
         }
 
         item {
-            SettingsCard(title = strings.updates) {
-                Text(
-                    strings.currentVersion.format(currentVersionName),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            strings.autoCheckUpdates,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            strings.autoCheckUpdatesHint,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Switch(
-                        checked = settings.autoCheckUpdates,
-                        onCheckedChange = {
-                            onSettingsChanged(settings.copy(autoCheckUpdates = it))
-                        }
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = onCheckForUpdates,
-                    enabled = !checkingForUpdates,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (checkingForUpdates) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.height(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(strings.checkingForUpdates)
-                    } else {
-                        Text(strings.checkForUpdates)
-                    }
-                }
-            }
-        }
-
-        item {
             SettingsCard(title = strings.subtitleSettings) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -495,6 +445,60 @@ fun SettingsScreen(
                 }
             }
         }
+
+        item {
+            SettingsCard(title = strings.updates) {
+                Text(
+                    strings.currentVersion.format(currentVersionName),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            strings.autoCheckUpdates,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            strings.autoCheckUpdatesHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Switch(
+                        checked = settings.autoCheckUpdates,
+                        onCheckedChange = {
+                            onSettingsChanged(settings.copy(autoCheckUpdates = it))
+                        }
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = onCheckForUpdates,
+                    enabled = !checkingForUpdates,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (checkingForUpdates) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.height(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(strings.checkingForUpdates)
+                    } else {
+                        Text(strings.checkForUpdates)
+                    }
+                }
+            }
+        }
+
     }
 }
 
@@ -755,4 +759,11 @@ private fun AccentColorRow(
             }
         }
     }
+}
+
+@Composable
+private fun SettingsDivider() {
+    Spacer(Modifier.height(18.dp))
+    HorizontalDivider(color = LocalStarPalette.current.outline.copy(alpha = 0.5f))
+    Spacer(Modifier.height(18.dp))
 }

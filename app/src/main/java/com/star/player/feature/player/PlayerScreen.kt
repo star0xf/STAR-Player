@@ -10,6 +10,7 @@ import android.view.TextureView
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -38,7 +39,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -68,6 +72,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -177,7 +183,6 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
-import androidx.activity.enableEdgeToEdge
 
 private class VideoSurfaceHolder {
     var aspectLayout: AspectRatioFrameLayout? = null
@@ -723,6 +728,8 @@ fun PlayerScreen(
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // الفيديو يفضل مالي الشاشة كلها، وأزرار الموبايل تظهر عايمة
         // فوقه بدل ما تزق الشاشة وتصغرها.
+        // enableEdgeToEdge هي الطريقة الحديثة: بتخلي الأشرطة شفافة
+        // من غير الـ statusBarColor/navigationBarColor الـ deprecated.
         activity.enableEdgeToEdge()
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
         insetsController.systemBarsBehavior =
@@ -1852,6 +1859,10 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.35f))
+                        // الفيديو نفسه يفضل مالي الشاشة، بس عناصر التحكم
+                        // تبعد عن أزرار الموبايل لما تظهر، خصوصًا في
+                        // الفيديو الرأسي، فما يدخلوش في بعض.
+                        .windowInsetsPadding(WindowInsets.systemBars)
                 ) {
                     Row(
                         modifier = Modifier
@@ -1939,80 +1950,6 @@ fun PlayerScreen(
                     }
 
                     Spacer(Modifier.weight(1f))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { controller?.seekToPreviousMediaItem() },
-                            modifier = Modifier.size(56.dp)
-                        ) {
-                            Icon(
-                                Icons.Filled.SkipPrevious,
-                                contentDescription = strings.previous,
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(24.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape)
-                                .background(accentColor)
-                                .clickable {
-                                    val mediaController = controller ?: return@clickable
-                                    if (mediaController.isPlaying) {
-                                        mediaController.pause()
-                                    } else {
-                                        mediaController.play()
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AnimatedContent(
-                                targetState = isPlaying,
-                                transitionSpec = {
-                                    (fadeIn(tween(durationMillis = 140)) +
-                                        scaleIn(
-                                            tween(durationMillis = 180),
-                                            initialScale = 0.75f
-                                        )) togetherWith
-                                        (fadeOut(tween(durationMillis = 100)) +
-                                            scaleOut(
-                                                tween(durationMillis = 120),
-                                                targetScale = 0.75f
-                                            ))
-                                },
-                                label = "playPauseIcon"
-                            ) { playing ->
-                                Icon(
-                                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = if (playing) {
-                                        strings.pause
-                                    } else {
-                                        strings.play
-                                    },
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(44.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(24.dp))
-                        IconButton(
-                            onClick = { controller?.seekToNextMediaItem() },
-                            modifier = Modifier.size(56.dp)
-                        ) {
-                            Icon(
-                                Icons.Filled.SkipNext,
-                                contentDescription = strings.next,
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                    }
 
                     Spacer(Modifier.weight(1f))
 
@@ -2134,6 +2071,133 @@ fun PlayerScreen(
                                 color = Color.White.copy(alpha = 0.8f),
                                 fontSize = 13.sp
                             )
+                        }
+
+
+                        // أزرار التشغيل والتقديم والتأخير تحت التايم لاين في النص.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { controller?.seekToPreviousMediaItem() },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.SkipPrevious,
+                                    contentDescription = strings.previous,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    controller?.let {
+                                        it.seekTo(
+                                            (it.currentPosition -
+                                                settings.seekSeconds * 1000L)
+                                                .coerceAtLeast(0L)
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.size(52.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.FastRewind,
+                                    contentDescription = strings.seekBack.format(
+                                        settings.seekSeconds
+                                    ),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor)
+                                    .clickable {
+                                        val mediaController = controller
+                                            ?: return@clickable
+                                        if (mediaController.isPlaying) {
+                                            mediaController.pause()
+                                        } else {
+                                            mediaController.play()
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AnimatedContent(
+                                    targetState = isPlaying,
+                                    transitionSpec = {
+                                        (fadeIn(tween(durationMillis = 140)) +
+                                            scaleIn(
+                                                tween(durationMillis = 180),
+                                                initialScale = 0.75f
+                                            )) togetherWith
+                                            (fadeOut(tween(durationMillis = 100)) +
+                                                scaleOut(
+                                                    tween(durationMillis = 120),
+                                                    targetScale = 0.75f
+                                                ))
+                                    },
+                                    label = "playPauseIcon"
+                                ) { playing ->
+                                    Icon(
+                                        if (playing) {
+                                            Icons.Filled.Pause
+                                        } else {
+                                            Icons.Filled.PlayArrow
+                                        },
+                                        contentDescription = if (playing) {
+                                            strings.pause
+                                        } else {
+                                            strings.play
+                                        },
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(38.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            IconButton(
+                                onClick = {
+                                    controller?.let {
+                                        val target = it.currentPosition +
+                                            settings.seekSeconds * 1000L
+                                        it.seekTo(
+                                            if (durationMs > 0) {
+                                                target.coerceAtMost(durationMs)
+                                            } else {
+                                                target
+                                            }
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.size(52.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.FastForward,
+                                    contentDescription = strings.seekForward.format(
+                                        settings.seekSeconds
+                                    ),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { controller?.seekToNextMediaItem() },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.SkipNext,
+                                    contentDescription = strings.next,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
                         }
 
                         Row(
