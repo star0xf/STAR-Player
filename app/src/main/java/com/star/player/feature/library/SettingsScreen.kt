@@ -1,5 +1,6 @@
 package com.star.player.feature.library
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +21,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -32,6 +37,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +83,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SettingsCard(title = strings.appearance, hint = strings.appThemeHint) {
+            SettingsCard(title = strings.appearance, hint = strings.appThemeHint, defaultExpanded = true) {
                 SectionLabel(strings.appTheme)
                 ThemePaletteRow(settings = settings, strings = strings) {
                     onSettingsChanged(settings.copy(appTheme = it))
@@ -506,31 +515,51 @@ fun SettingsScreen(
 private fun SettingsCard(
     title: String,
     hint: String? = null,
+    defaultExpanded: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val palette = LocalStarPalette.current
+    var expanded by rememberSaveable(title) { mutableStateOf(defaultExpanded) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = palette.surface),
         shape = RoundedCornerShape(LocalStarCornerRadius.current)
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = palette.text
-            )
-            if (!hint.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    hint,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.muted
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.text
+                    )
+                    if (!hint.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            hint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.muted
+                        )
+                    }
+                }
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = palette.muted
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            content()
+            AnimatedVisibility(visible = expanded) {
+                Column(Modifier.padding(bottom = 16.dp)) {
+                    content()
+                }
+            }
         }
     }
 }

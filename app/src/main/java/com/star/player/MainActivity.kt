@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         // أزرار الصوت الفيزيائية تتحكم في صوت الموسيقى/الفيديو حتى قبل بدء التشغيل.
+        // الطريقة الحديثة: edge-to-edge مرة واحدة هنا قبل setContent،
+        // والـ Scaffold بيظبط الـ insets. ما بنبدلش decorFits في
+        // المشغل، لأن التبديل رايح جاي هو اللي كان بيزيح الواجهة
+        // بعد الخروج من فيديو أفقي.
+        enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC
         handleViewIntent(intent)
 

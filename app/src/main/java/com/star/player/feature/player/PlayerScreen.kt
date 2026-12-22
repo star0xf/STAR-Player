@@ -10,7 +10,6 @@ import android.view.TextureView
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -51,6 +50,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -141,7 +141,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
@@ -726,11 +725,8 @@ fun PlayerScreen(
     DisposableEffect(Unit) {
         val window = activity.window
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // الفيديو يفضل مالي الشاشة كلها، وأزرار الموبايل تظهر عايمة
-        // فوقه بدل ما تزق الشاشة وتصغرها.
-        // enableEdgeToEdge هي الطريقة الحديثة: بتخلي الأشرطة شفافة
-        // من غير الـ statusBarColor/navigationBarColor الـ deprecated.
-        activity.enableEdgeToEdge()
+        // الـ edge-to-edge متفعل مرة واحدة في MainActivity، فهنا
+        // بنخفي ونبين أزرار الموبايل بس من غير ما نبدل decorFits.
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
         insetsController.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -743,7 +739,6 @@ fun PlayerScreen(
             attrs.screenBrightness =
                 WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             window.attributes = attrs
-            WindowCompat.setDecorFitsSystemWindows(window, true)
             insetsController.show(WindowInsetsCompat.Type.systemBars())
         }
     }
@@ -1867,7 +1862,7 @@ fun PlayerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                            .padding(start = 8.dp, end = 8.dp, top = 32.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { closePlayer() }) {
@@ -2003,6 +1998,7 @@ fun PlayerScreen(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -2068,27 +2064,32 @@ fun PlayerScreen(
                                 "-" + formatDuration(
                                     (durationMs - shownPosition).coerceAtLeast(0)
                                 ),
-                                color = Color.White.copy(alpha = 0.8f),
-                                fontSize = 13.sp
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
 
+                        Spacer(Modifier.height(4.dp))
 
-                        // أزرار التشغيل والتقديم والتأخير تحت التايم لاين في النص.
+                        // أزرار التحكم الأساسية (تشغيل/إيقاف وتقديم وتأخير) في النص تحت التايم لاين.
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
+                            horizontalArrangement = Arrangement.spacedBy(
+                                10.dp,
+                                Alignment.CenterHorizontally
+                            ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
                                 onClick = { controller?.seekToPreviousMediaItem() },
-                                modifier = Modifier.size(48.dp)
+                                modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
                                     Icons.Filled.SkipPrevious,
                                     contentDescription = strings.previous,
                                     tint = Color.White,
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                             }
                             IconButton(
@@ -2101,7 +2102,7 @@ fun PlayerScreen(
                                         )
                                     }
                                 },
-                                modifier = Modifier.size(52.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     Icons.Filled.FastRewind,
@@ -2109,13 +2110,12 @@ fun PlayerScreen(
                                         settings.seekSeconds
                                     ),
                                     tint = Color.White,
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(28.dp)
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(64.dp)
+                                    .size(54.dp)
                                     .clip(CircleShape)
                                     .background(accentColor)
                                     .clickable {
@@ -2157,11 +2157,10 @@ fun PlayerScreen(
                                             strings.play
                                         },
                                         tint = Color.Black,
-                                        modifier = Modifier.size(38.dp)
+                                        modifier = Modifier.size(32.dp)
                                     )
                                 }
                             }
-                            Spacer(Modifier.width(12.dp))
                             IconButton(
                                 onClick = {
                                     controller?.let {
@@ -2176,7 +2175,7 @@ fun PlayerScreen(
                                         )
                                     }
                                 },
-                                modifier = Modifier.size(52.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     Icons.Filled.FastForward,
@@ -2184,126 +2183,167 @@ fun PlayerScreen(
                                         settings.seekSeconds
                                     ),
                                     tint = Color.White,
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(28.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { controller?.seekToNextMediaItem() },
-                                modifier = Modifier.size(48.dp)
+                                modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
                                     Icons.Filled.SkipNext,
                                     contentDescription = strings.next,
                                     tint = Color.White,
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                             }
                         }
 
-                        Row(
+                        Spacer(Modifier.height(10.dp))
+
+                        // الأدوات السريعة قريبة للإيد في شريط ملموم ومرتب تحت أزرار التشغيل.
+                        Box(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            contentAlignment = Alignment.Center
                         ) {
-                            TextButton(onClick = { showSpeed = true }) {
-                                Icon(
-                                    Icons.Filled.Speed,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    formatSpeedMultiplier(
-                                        if (holdSpeedActive) {
-                                            settings.holdSpeedMultiplier
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(Color.Black.copy(alpha = 0.45f))
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val speedTint = if (holdSpeedActive || speed != 1f) {
+                                    accentColor
+                                } else {
+                                    Color.White
+                                }
+                                TextButton(onClick = { showSpeed = true }) {
+                                    Icon(
+                                        Icons.Filled.Speed,
+                                        contentDescription = null,
+                                        tint = speedTint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        formatSpeedMultiplier(
+                                            if (holdSpeedActive) {
+                                                settings.holdSpeedMultiplier
+                                            } else {
+                                                speed
+                                            }
+                                        ),
+                                        color = speedTint,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(
+                                    modifier = Modifier.size(40.dp),
+                                    onClick = { showTracks = true }
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Subtitles,
+                                        contentDescription = strings.subtitlesAndAudio,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                IconButton(
+                                    modifier = Modifier.size(40.dp),
+                                    onClick = {
+                                        aspectIdx = (aspectIdx + 1) % aspectModes.size
+                                        onSettingsChanged(settings.copy(aspectMode = aspectIdx))
+                                        showFeedback(
+                                            "${strings.aspect}: ${aspectModes[aspectIdx].second}"
+                                        )
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Filled.AspectRatio,
+                                        contentDescription = strings.aspect,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                IconButton(
+                                    modifier = Modifier.size(40.dp),
+                                    onClick = { showImageSettings = true }
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Tune,
+                                        contentDescription = strings.imageSettings,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                IconButton(
+                                    modifier = Modifier.size(40.dp),
+                                    onClick = { launchSubtitlePicker() }
+                                ) {
+                                    Icon(
+                                        Icons.Filled.AttachFile,
+                                        contentDescription = strings.externalSubtitle,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                IconButton(
+                                    modifier = Modifier.size(40.dp),
+                                    onClick = {
+                                        val nextMode = (settings.repeatMode + 1) % 3
+                                        onSettingsChanged(settings.copy(repeatMode = nextMode))
+                                        showFeedback(
+                                            when (nextMode) {
+                                                1 -> strings.repeatAll
+                                                2 -> strings.repeatOne
+                                                else -> strings.repeatOff
+                                            }
+                                        )
+                                    }
+                                ) {
+                                    Icon(
+                                        if (settings.repeatMode == 2) {
+                                            Icons.Filled.RepeatOne
                                         } else {
-                                            speed
-                                        }
-                                    ),
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            IconButton(onClick = { showTracks = true }) {
-                                Icon(
-                                    Icons.Filled.Subtitles,
-                                    contentDescription = strings.subtitlesAndAudio,
-                                    tint = Color.White
-                                )
-                            }
-                            IconButton(onClick = {
-                                aspectIdx = (aspectIdx + 1) % aspectModes.size
-                                onSettingsChanged(settings.copy(aspectMode = aspectIdx))
-                                showFeedback(
-                                    "${strings.aspect}: ${aspectModes[aspectIdx].second}"
-                                )
-                            }) {
-                                Icon(
-                                    Icons.Filled.AspectRatio,
-                                    contentDescription = strings.aspect,
-                                    tint = Color.White
-                                )
-                            }
-                            IconButton(onClick = { showImageSettings = true }) {
-                                Icon(
-                                    Icons.Filled.Tune,
-                                    contentDescription = strings.imageSettings,
-                                    tint = Color.White
-                                )
-                            }
-                            IconButton(onClick = { launchSubtitlePicker() }) {
-                                Icon(
-                                    Icons.Filled.AttachFile,
-                                    contentDescription = strings.externalSubtitle,
-                                    tint = Color.White
-                                )
-                            }
-                            IconButton(onClick = {
-                                val nextMode = (settings.repeatMode + 1) % 3
-                                onSettingsChanged(settings.copy(repeatMode = nextMode))
-                                showFeedback(
-                                    when (nextMode) {
-                                        1 -> strings.repeatAll
-                                        2 -> strings.repeatOne
-                                        else -> strings.repeatOff
+                                            Icons.Filled.Repeat
+                                        },
+                                        contentDescription = when (settings.repeatMode) {
+                                            1 -> strings.repeatAll
+                                            2 -> strings.repeatOne
+                                            else -> strings.repeatOff
+                                        },
+                                        tint = if (settings.repeatMode != 0) {
+                                            accentColor
+                                        } else {
+                                            Color.White
+                                        },
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                IconButton(
+                                    modifier = Modifier.size(40.dp),
+                                    onClick = {
+                                        val nextShuffle = !settings.shuffle
+                                        onSettingsChanged(settings.copy(shuffle = nextShuffle))
+                                        showFeedback(
+                                            if (nextShuffle) strings.shuffleOn else strings.shuffleOff
+                                        )
                                     }
-                                )
-                            }) {
-                                Icon(
-                                    if (settings.repeatMode == 2) {
-                                        Icons.Filled.RepeatOne
-                                    } else {
-                                        Icons.Filled.Repeat
-                                    },
-                                    contentDescription = when (settings.repeatMode) {
-                                        1 -> strings.repeatAll
-                                        2 -> strings.repeatOne
-                                        else -> strings.repeatOff
-                                    },
-                                    tint = if (settings.repeatMode != 0) {
-                                        accentColor
-                                    } else {
-                                        Color.White
-                                    }
-                                )
-                            }
-                            IconButton(onClick = {
-                                val nextShuffle = !settings.shuffle
-                                onSettingsChanged(settings.copy(shuffle = nextShuffle))
-                                showFeedback(
-                                    if (nextShuffle) strings.shuffleOn else strings.shuffleOff
-                                )
-                            }) {
-                                Icon(
-                                    Icons.Filled.Shuffle,
-                                    contentDescription = if (settings.shuffle) {
-                                        strings.shuffleOn
-                                    } else {
-                                        strings.shuffleOff
-                                    },
-                                    tint = if (settings.shuffle) accentColor else Color.White
-                                )
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Shuffle,
+                                        contentDescription = if (settings.shuffle) {
+                                            strings.shuffleOn
+                                        } else {
+                                            strings.shuffleOff
+                                        },
+                                        tint = if (settings.shuffle) accentColor else Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
                     }
